@@ -1,5 +1,7 @@
 name: CI
-on: [push, pull_request]
+# Manual only, to conserve Windows runner minutes: Actions tab > CI > Run workflow
+on:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -11,5 +13,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
       - run: python -m unittest -v
       - run: python -m tests.windows_smoke
+      - run: python -m tests.ui_smoke
