@@ -10,12 +10,23 @@ Read-only: NetGit never changes system settings. Fix commands are shown for you 
 | Diagnostic engine (`core/`) | Done |
 | NetGit AI Engine (`engine/`) | Done |
 | Command-line runner (`cli.py`) | Done |
-| Desktop UI (`app.py`, `ui/`) | Next |
-| `build.py`, `installer.iss`, icon | Planned |
+| Desktop UI (`app.py`, `ui/`) | Done |
+| `build.py`, `installer.iss`, icon | Next |
 
 ## Run it now (Windows 10/11, Python 3.11+)
 
-Open PowerShell **as Administrator** in the project folder:
+Open PowerShell **as Administrator** in the project folder.
+
+Desktop app:
+
+```powershell
+pip install -r requirements.txt
+python app.py
+```
+
+Pages: Dashboard, Full 360° Scan, Watch Mode, Compare PCs, Export & Reports.
+
+Command line:
 
 ```powershell
 python cli.py
@@ -46,7 +57,7 @@ measured are never counted as healthy.
 ```
 core/      diagnostics, watch mode, export, anonymizer, report comparison
 engine/    NetGit AI root-cause reasoning
-ui/        CustomTkinter interface
+ui/        CustomTkinter interface (light theme)
 assets/    icons and images
 tests/     simulated-network scenarios and a Windows smoke test
 ```
@@ -56,7 +67,10 @@ tests/     simulated-network scenarios and a Windows smoke test
 ```powershell
 python -m unittest
 python -m tests.windows_smoke   # real scan; Windows only
+python -m tests.ui_smoke        # drives the window against a simulated network
 ```
+
+The GitHub Actions workflow runs only when started by hand (Actions tab > CI > Run workflow).
 
 ## License
 
