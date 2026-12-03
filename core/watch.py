@@ -88,7 +88,7 @@ class WatchMonitor:
 
     @property
     def running(self) -> bool:
-        return bool(self._thread and self._thread.is_alive())
+        return bool(self._thread and self._thread.is_alive() and not self._stop.is_set())
 
     def start(self) -> None:
         if self.running:
