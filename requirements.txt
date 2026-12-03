@@ -1,0 +1,12 @@
+# NetGit - Windows Network Diagnostic & AI Troubleshooting Advisor
+# Python 3.11+
+# The diagnostic engine (core/ and engine/) uses only the standard library.
+
+# Desktop UI
+customtkinter>=5.2.2,<6.0
+
+# Icon generation and image assets
+pillow>=10.4
+
+# Packaging (build.py)
+pyinstaller>=6.11
