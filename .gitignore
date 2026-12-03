@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Build output
+build/
+dist/
+Output/
+*.spec
+*.exe
+*.msi
+
+# Exported diagnostic reports (may contain network details)
+reports/
+netgit-report-*.txt
+netgit-report-*.json
+
+# IDE / OS / secrets
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+*.log
+.env
