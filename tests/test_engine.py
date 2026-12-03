@@ -75,8 +75,9 @@ class Scenarios(unittest.TestCase):
 
     def test_icmp_blocked_is_not_an_outage(self):
         fake = FakeRunner()
-        fake.dead_ping = {"8.8.8.8", "1.1.1.1"}
+        fake.dead_ping = {"8.8.8.8", "1.1.1.1", "192.168.10.1"}
         report, analysis = scan(fake)
+        self.assertEqual(report.get("gateway").status, Status.INFO)
         self.assertEqual(report.get("internet").status, Status.WARN)
         self.assertNotEqual(analysis.verdict, "critical")
 

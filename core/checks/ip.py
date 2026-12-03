@@ -122,6 +122,11 @@ def ipv6_health(ctx: Context):
                               "-DestinationPrefix '::/0'")
 
 
+def forwards_traffic(ctx: Context) -> bool:
+    """TCP to a public IP proves routing works even where ICMP is filtered."""
+    return any(ctx.runner.tcp_probe(ip, 443, 3) == "open" for ip in INTERNET_IPS)
+
+
 def gateway_ping(ctx: Context):
     gateway = ctx.snapshot.gateway
     if not gateway:
@@ -130,6 +135,11 @@ def gateway_ping(ctx: Context):
     facts = {"reachable": stats.ok, **stats.to_dict()}
     command = f"ping -n 20 {gateway}"
     if not stats.ok:
+        if forwards_traffic(ctx):
+            # reachable stays unknown: the gateway is working but cannot be measured
+            facts["reachable"] = None
+            return result(Status.INFO, f"Gateway {gateway} ignores ping, but internet traffic gets through.",
+                          facts=facts, fix_command=f"{command}\narp -a {gateway}")
         return result(Status.FAIL, f"Default gateway {gateway} did not answer ping.", facts=facts,
                       recommendation="Check VLAN assignment, switch port and router. Some gateways block ICMP.",
                       fix_command=f"{command}\narp -a {gateway}")
@@ -202,6 +212,9 @@ def route_trace(ctx: Context):
              "last_hop_number": replied[-1]["hop"] if replied else 0}
     command = "tracert -d 8.8.8.8"
     if not replied:
+        if forwards_traffic(ctx):
+            return result(Status.INFO, "Traceroute replies are filtered; internet traffic gets through.",
+                          details=details, facts=facts, fix_command=command)
         return result(Status.WARN, "No router answered in the first 5 hops.", details=details, facts=facts,
                       fix_command=command, recommendation="Check gateway reachability and ICMP filtering.")
     if len(replied) == 1 and len(hops) > 1:
