@@ -1,30 +1,59 @@
 # NetGit
 
 **Windows Network Diagnostic & AI Troubleshooting Advisor** for IT support engineers.
-Read-only: NetGit never changes system settings. Fix commands are shown for you to review and copy.
+NetGit is read-only: it never changes system settings. Fix commands are shown for you to review and copy.
 
-## Status
+## Install
 
-| Part | State |
+1. Download `NetGit-Setup-v1.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
+   (available after the Release workflow has run once, see below).
+2. Run it, read the License Agreement and Privacy Policy, and choose **I accept the agreement**.
+3. Start NetGit from the Start Menu or Desktop shortcut and approve the Windows administrator (UAC) prompt.
+
+Requires 64-bit Windows 10 or 11. The executables are not code-signed, so SmartScreen or antivirus
+software may warn about them. Uninstall from Settings > Apps.
+
+## Features
+
+| Page | What it does |
 |---|---|
-| Diagnostic engine (`core/`) | Done |
-| NetGit AI Engine (`engine/`) | Done |
-| Command-line runner (`cli.py`) | Done |
-| Desktop UI (`app.py`, `ui/`) | Done |
-| `build.py`, `installer.iss`, icon | Next |
+| Dashboard | Status counts, AI summary and top findings |
+| Full 360° Scan | AI root-cause banner, prioritized solutions, expandable result cards, Copy Fix Command |
+| Watch Mode | Live ping, loss and jitter graphs with a drop/recovery log |
+| Compare PCs | Differences between a problem PC and a working one (JSON reports) |
+| Export & Reports | TXT/JSON reports with anonymization (on by default) |
 
-## Run it now (Windows 10/11, Python 3.11+)
+### Checks
 
-Open PowerShell **as Administrator** in the project folder.
+- **L1/L2:** adapter and cable, link speed/duplex, MAC randomization, ARP duplicate MACs, VLAN ID, Wi-Fi signal/band
+- **L3:** APIPA, DHCP/static and subnet, Event ID 4199 conflicts, gateway ping/jitter, raw internet reachability, MTU, 5-hop trace, IPv6
+- **L4/OS:** firewall profiles, critical services, outbound TCP 53/80/443/445/3389
+- **L7:** DNS per server vs raw IP, hosts file, NTP skew, registry proxy, VPN adapters
 
-Desktop app:
+TCP 445 and 3389 need a target host. On domain-joined PCs, 445 defaults to the internal DNS server.
+
+### NetGit AI Engine
+
+A local, offline expert system: ordered causal rules over structured scan results. It picks the root
+cause, hides symptoms that cause already explains, and lists prioritized steps. It does not use a cloud
+model, so no diagnostic data leaves the PC for analysis. Checks that could not be measured are never
+counted as healthy.
+
+## Run from source
+
+Needs Windows 10/11 and 64-bit Python 3.11 or newer. Open PowerShell **as Administrator** in the project folder.
 
 ```powershell
+git clone https://github.com/siyaskc/NetGit.git
+cd NetGit
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python app.py
 ```
 
-Pages: Dashboard, Full 360° Scan, Watch Mode, Compare PCs, Export & Reports.
+If PowerShell blocks the activation script, run
+`Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` first.
 
 Command line:
 
@@ -34,44 +63,58 @@ python cli.py --save netgit-report-office.json --anonymize
 python cli.py --smb-host fileserver01 --rdp-host 192.168.1.20
 ```
 
-The engine uses only the Python standard library.
+## Build the executable and installer
 
-## Checks
+### On GitHub (nothing to install)
 
-- **L1/L2:** adapter and cable, link speed/duplex, MAC randomization, ARP duplicate MACs, VLAN ID, Wi-Fi signal/band
-- **L3:** APIPA, DHCP/static and subnet, Event ID 4199 conflicts, gateway ping/jitter, raw internet reachability, MTU, 5-hop trace, IPv6
-- **L4/OS:** firewall profiles, critical services, outbound TCP 53/80/443/445/3389
-- **L7:** DNS per server vs raw IP, hosts file, NTP skew, registry proxy, VPN adapters
+1. Open the repository's **Actions** tab and select **Release**.
+2. Click **Run workflow**. Leave *publish a GitHub Release* ticked to get a download page.
+3. When it finishes, get the files from **Releases**, or from the run's **Artifacts** section
+   (`NetGit-Setup` and `netgit-portable`; artifacts are ZIP files and expire).
 
-TCP 445 and 3389 need a target host. On domain-joined PCs, 445 defaults to the internal DNS server.
+The workflow runs the tests, builds both files, installs the setup silently, checks the shortcuts,
+runs the installed app's self-test, uninstalls it, and only then uploads.
 
-## NetGit AI Engine
+### On your PC
 
-A local, offline expert system: ordered causal rules over structured scan results. It picks the
-root cause, hides symptoms that the cause already explains, and lists prioritized steps. It does not
-call a cloud model, so no diagnostic data leaves the PC for analysis. Checks that could not be
-measured are never counted as healthy.
+Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer, then:
 
-## Layout
-
+```powershell
+pip install -r requirements.txt
+python build.py              # dist\netgit.exe
+python build.py --installer  # also Output\NetGit-Setup-v1.0.exe
+python build.py --icon-only  # assets\netgit.ico
 ```
-core/      diagnostics, watch mode, export, anonymizer, report comparison
-engine/    NetGit AI root-cause reasoning
-ui/        CustomTkinter interface (light theme)
-assets/    icons and images
-tests/     simulated-network scenarios and a Windows smoke test
-```
+
+Inno Setup's authors ask commercial users to buy a license; see their site before selling NetGit.
+
+### Releasing a new version
+
+Change `__version__` in `core/__init__.py` and the `AppVersion` / `ShortVersion` defaults in
+`installer.iss`. Never change the installer's `AppId`.
 
 ## Tests
 
 ```powershell
-python -m unittest
-python -m tests.windows_smoke   # real scan; Windows only
+python -m unittest              # engine and packaging checks
 python -m tests.ui_smoke        # drives the window against a simulated network
+python -m tests.windows_smoke   # real scan; Windows only
 ```
 
-The GitHub Actions workflow runs only when started by hand (Actions tab > CI > Run workflow).
+Both GitHub workflows (**CI** and **Release**) run only when started by hand.
+
+## Layout
+
+```
+app.py          desktop application
+build.py        icon generator, PyInstaller and installer build
+installer.iss   Inno Setup wizard
+core/           diagnostics, watch mode, export, anonymizer, report comparison
+engine/         NetGit AI root-cause reasoning
+ui/             CustomTkinter interface (light theme)
+tests/          simulated-network scenarios and Windows smoke tests
+```
 
 ## License
 
-See [LICENSE_AND_PRIVACY.txt](LICENSE_AND_PRIVACY.txt).
+Proprietary. See [LICENSE_AND_PRIVACY.txt](LICENSE_AND_PRIVACY.txt).
