@@ -134,13 +134,18 @@ def capture_folder() -> Path:
 def new_capture_path(filter_key: str, folder: Path | None = None) -> Path:
     folder = folder or capture_folder()
     folder.mkdir(parents=True, exist_ok=True)
-    old = sorted(folder.glob("netgit-*.pcap"), key=lambda p: p.stat().st_mtime)
+    old = sorted(folder.glob("netgit-*.pcap"), key=lambda p: (p.stat().st_mtime, p.name))
     for path in old[:max(0, len(old) - KEEP_CAPTURES + 1)]:
         try:
             path.unlink()
         except OSError:
             pass
-    return folder / f"netgit-{datetime.now():%Y%m%d-%H%M%S-%f}-{filter_key}.pcap"
+    stem = f"netgit-{datetime.now():%Y%m%d-%H%M%S-%f}-{filter_key}"
+    path, number = folder / f"{stem}.pcap", 1
+    while path.exists():      # the Windows clock is coarse enough to repeat a timestamp
+        number += 1
+        path = folder / f"{stem}-{number}.pcap"
+    return path
 
 
 def capture_command(tools: Tools, device: str, chosen: Filter, seconds: int, path: Path) -> list[str]:

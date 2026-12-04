@@ -1,6 +1,8 @@
 import tempfile
 import threading
 import unittest
+from datetime import datetime
+from unittest import mock
 from pathlib import Path
 
 from core.models import Status
@@ -67,8 +69,10 @@ class Plumbing(unittest.TestCase):
 
     def test_rotation_and_missing_tools(self):
         with tempfile.TemporaryDirectory() as folder:
-            for _ in range(14):
-                ws.new_capture_path("all", Path(folder)).write_bytes(b"x")
+            with mock.patch.object(ws, "datetime") as clock:   # a clock that never advances
+                clock.now.return_value = datetime(2026, 1, 1)
+                for _ in range(14):
+                    ws.new_capture_path("all", Path(folder)).write_bytes(b"x")
             self.assertEqual(len(list(Path(folder).glob("*.pcap"))), ws.KEEP_CAPTURES)
         self.assertIsNone(ws.find_tools([]))
 
