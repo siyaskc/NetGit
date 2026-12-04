@@ -21,6 +21,7 @@ software may warn about them. Uninstall from Settings > Apps.
 | Full 360° Scan | AI root-cause banner, prioritized solutions, expandable result cards, Copy Fix Command |
 | Watch Mode | Live ping, loss and jitter graphs with a drop/recovery log |
 | Compare PCs | Differences between a problem PC and a working one (JSON reports) |
+| Nmap Scanner | Host discovery, service versions, OS and vulnerability scripts; results table and CSV |
 | Export & Reports | TXT/JSON reports with anonymization (on by default) |
 
 ### Checks
@@ -38,6 +39,13 @@ A local, offline expert system: ordered causal rules over structured scan result
 cause, hides symptoms that cause already explains, and lists prioritized steps. It does not use a cloud
 model, so no diagnostic data leaves the PC for analysis. Checks that could not be measured are never
 counted as healthy.
+
+## Nmap Scanner
+
+Needs [Nmap](https://nmap.org/download.html) installed under Program Files (keep Npcap selected).
+NetGit does not bundle it. The vulnerability profile runs `-O --script "vuln and not dos"`; it is
+intrusive and asks for confirmation. Only scan networks you are authorized to test. Nmap has its own
+[license](https://nmap.org/npsl/) with terms that affect commercial products that drive it.
 
 ## Run from source
 
@@ -109,6 +117,7 @@ Both GitHub workflows (**CI** and **Release**) run only when started by hand.
 app.py          desktop application
 build.py        icon generator, PyInstaller and installer build
 installer.iss   Inno Setup wizard
+engine/nmap_tool.py  Nmap detection, execution and parsing
 core/           diagnostics, watch mode, export, anonymizer, report comparison
 engine/         NetGit AI root-cause reasoning
 ui/             CustomTkinter interface (light theme)
