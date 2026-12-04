@@ -6,42 +6,57 @@ import customtkinter as ctk
 from core import __version__
 
 from . import theme as t
+from .logo import draw_logo
 from .widgets import Badge, secondary_button
 
-NAV = [("dashboard", "▦", "Dashboard"), ("scan", "◎", "Full 360° Scan"),
-       ("watch", "∿", "Watch Mode"), ("compare", "⇄", "Compare PCs"),
-       ("export", "⤓", "Export & Reports")]
+NAV = [
+    ("DIAGNOSTICS", [("dashboard", "\u25A6", "Dashboard"), ("scan", "\u25CE", "Full 360\u00b0 Scan"),
+                     ("watch", "\u223F", "Watch Mode"), ("compare", "\u21C4", "Compare PCs")]),
+    ("TOOLS", [("nmap", "\u2316", "Nmap Scanner")]),
+    ("REPORTS", [("export", "\u2913", "Export & Reports")]),
+]
 
 
 class Sidebar(ctk.CTkFrame):
     def __init__(self, master, on_select):
-        super().__init__(master, width=224, corner_radius=0, fg_color=t.SURFACE)
+        super().__init__(master, width=216, corner_radius=0, fg_color=t.SURFACE)
         self.grid_propagate(False)
         self.pack_propagate(False)
         brand = ctk.CTkFrame(self, fg_color="transparent")
-        brand.pack(fill="x", padx=18, pady=(20, 22))
-        ctk.CTkLabel(brand, text="N", width=38, height=38, corner_radius=10, fg_color=t.ACCENT,
-                     text_color=t.SURFACE, font=t.font(18, True)).pack(side="left")
+        brand.pack(fill="x", padx=16, pady=(16, 8))
+        mark = draw_logo(128)
+        self.logo = ctk.CTkImage(light_image=mark, dark_image=mark, size=(36, 36))
+        ctk.CTkLabel(brand, text="", image=self.logo, width=36, height=36).pack(side="left")
         names = ctk.CTkFrame(brand, fg_color="transparent")
         names.pack(side="left", padx=10)
-        ctk.CTkLabel(names, text="NetGit", font=t.font(18, True), text_color=t.TEXT, height=20).pack(anchor="w")
-        ctk.CTkLabel(names, text="Network Advisor", font=t.font(11), text_color=t.MUTED, height=16).pack(anchor="w")
-        self.buttons = {}
-        for key, icon, label in NAV:
-            button = ctk.CTkButton(self, text=f"  {icon}   {label}", anchor="w", height=40, corner_radius=8,
-                                   fg_color="transparent", hover_color=t.SUBTLE, text_color=t.TEXT_2,
-                                   font=t.font(13), command=lambda k=key: on_select(k))
-            button.pack(fill="x", padx=12, pady=2)
-            self.buttons[key] = button
-        ctk.CTkLabel(self, text=f"v{__version__}  ·  100% read-only", font=t.font(11),
-                     text_color=t.MUTED).pack(side="bottom", pady=14)
+        ctk.CTkLabel(names, text="NetGit", font=t.font(16, True), text_color=t.TEXT, height=20).pack(anchor="w")
+        ctk.CTkLabel(names, text="Network Advisor", font=t.font(11), text_color=t.MUTED, height=15).pack(anchor="w")
+        self.buttons, self.markers = {}, {}
+        for group, items in NAV:
+            ctk.CTkLabel(self, text=group, font=t.font(10, True), text_color=t.MUTED, height=16).pack(
+                anchor="w", padx=22, pady=(14, 4))
+            for key, icon, label in items:
+                row = ctk.CTkFrame(self, fg_color="transparent", height=34)
+                row.pack(fill="x", pady=1)
+                marker = ctk.CTkFrame(row, width=3, height=20, corner_radius=2, fg_color=t.SURFACE)
+                marker.pack(side="left", padx=(0, 7))
+                button = ctk.CTkButton(row, text=f"{icon}   {label}", anchor="w", height=34, corner_radius=7,
+                                       fg_color="transparent", hover_color=t.HOVER, text_color=t.TEXT_2,
+                                       font=t.font(12), command=lambda k=key: on_select(k))
+                button.pack(side="left", fill="x", expand=True, padx=(0, 10))
+                self.buttons[key], self.markers[key] = button, marker
+        ctk.CTkLabel(self, text=f"v{__version__}  \u00b7  Diagnostics are read-only", font=t.font(10),
+                     text_color=t.MUTED).pack(side="bottom", pady=12)
+        self.active = ""
 
     def select(self, key: str):
-        for name, button in self.buttons.items():
-            active = name == key
-            button.configure(fg_color=t.ACCENT_SOFT if active else "transparent",
-                             text_color=t.ACCENT_HOVER if active else t.TEXT_2,
-                             font=t.font(13, active))
+        for name in filter(None, (self.active, key)):
+            on = name == key
+            self.buttons[name].configure(fg_color=t.ACCENT_SOFT if on else "transparent",
+                                         text_color=t.ACCENT_HOVER if on else t.TEXT_2,
+                                         font=t.font(12, on))
+            self.markers[name].configure(fg_color=t.ACCENT if on else t.SURFACE)
+        self.active = key
 
 
 class Header(ctk.CTkFrame):
@@ -54,22 +69,22 @@ class Header(ctk.CTkFrame):
         for column, (key, label, weight) in enumerate(self.FIELDS):
             self.grid_columnconfigure(column, weight=weight, uniform="header")
             cell = ctk.CTkFrame(self, fg_color="transparent")
-            cell.grid(row=0, column=column, sticky="ew", padx=(20 if column == 0 else 8, 8), pady=10)
-            ctk.CTkLabel(cell, text=label, font=t.font(10, True), text_color=t.MUTED, height=16).pack(anchor="w")
-            value = ctk.CTkLabel(cell, text="Detecting…", font=t.font(13, True), text_color=t.TEXT,
-                                 height=20, width=10, anchor="w")
+            cell.grid(row=0, column=column, sticky="ew", padx=(24 if column == 0 else 8, 8), pady=9)
+            ctk.CTkLabel(cell, text=label, font=t.font(9, True), text_color=t.MUTED, height=14).pack(anchor="w")
+            value = ctk.CTkLabel(cell, text="Detecting\u2026", font=t.font(12, True), text_color=t.TEXT,
+                                 height=19, width=10, anchor="w")
             value.pack(anchor="w", fill="x")
             self.values[key] = value
         side = ctk.CTkFrame(self, fg_color="transparent")
         side.grid(row=0, column=len(self.FIELDS), padx=(4, 18))
         if elevated is not None:
             Badge(side, "ADMIN" if elevated else "NOT ADMIN", t.PASS if elevated else t.WARN,
-                  width=84).pack(side="left", padx=8)
-        secondary_button(side, "Refresh", on_refresh, width=80, height=30).pack(side="left")
+                  width=80).pack(side="left", padx=8)
+        secondary_button(side, "Refresh", on_refresh, width=76, height=28).pack(side="left")
 
     def update_info(self, info: dict):
         for key, label in self.values.items():
             text = str(info.get(key) or "Unknown")
             if key == "os":
                 text = text.replace("Microsoft ", "")
-            label.configure(text=text if len(text) <= 34 else text[:33] + "…")
+            label.configure(text=text if len(text) <= 34 else text[:33] + "\u2026")

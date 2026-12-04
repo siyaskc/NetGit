@@ -1,6 +1,6 @@
 NetGit - Windows Network Diagnostic & AI Troubleshooting Advisor
 END USER LICENSE AGREEMENT AND PRIVACY POLICY
-Version 1.0
+Version 1.1
 
 Copyright (c) 2026 Siyas (siyaskc). All rights reserved.
 
@@ -32,11 +32,20 @@ PART A - LICENSE AGREEMENT
    read adapter, firewall, service and event-log information.
 
 5. READ-ONLY DIAGNOSTICS
-   The Software is designed to read information and run network tests. It does
+   The built-in diagnostics are designed to read information and run network tests. It does
    not change Windows network settings, firewall rules, services, registry
    values or the hosts file. Suggested "fix commands" are only displayed and
-   copied at your request. If you run one, you do so at your own risk. Review
+   copied at your request. Optional scanning tools (section 5A) actively probe
+   other devices. If you run a fix command, you do so at your own risk. Review
    every command first and follow your change-management process.
+
+5A. NETWORK SCANNING AND THIRD-PARTY TOOLS
+   The Nmap Scanner page runs a copy of Nmap that you install separately. Nmap
+   is not part of the Software and is governed by its own license
+   (https://nmap.org/npsl/). Scan only systems you own or have written
+   permission to test. Unauthorised scanning may be unlawful, including under
+   India's Information Technology Act, 2000. Vulnerability scripts can disrupt
+   devices. You are solely responsible for the targets and profiles you choose.
 
 6. ANALYSIS IS ADVISORY
    The "NetGit AI Engine" is an automated rule-based reasoning system that
@@ -85,6 +94,8 @@ PART B - PRIVACY POLICY
      - time.windows.com (clock comparison);
      - any proxy server configured on the computer, and any test hosts you
        enter yourself.
+   When you start an Nmap scan, Nmap sends probes to the targets you enter.
+   Some vulnerability scripts may also contact third-party services.
    The operators of those services can see your public IP address, as with any
    network connection. Their own privacy policies apply.
 
