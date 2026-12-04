@@ -8,6 +8,8 @@ import customtkinter as ctk
 BG = "#F8FAFC"
 SURFACE = "#FFFFFF"
 SUBTLE = "#F1F5F9"
+HOVER = "#F5F7FA"
+SHADOW = "#EDF1F6"
 BORDER = "#E2E8F0"
 BORDER_STRONG = "#CBD5E1"
 TEXT = "#0F172A"
@@ -30,12 +32,25 @@ VERDICT = {"healthy": ("HEALTHY", PASS), "attention": ("NEEDS ATTENTION", WARN),
            "degraded": ("DEGRADED", WARN), "critical": ("CRITICAL", FAIL),
            "inconclusive": ("INCONCLUSIVE", SKIP)}
 
-FAMILY = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
-MONO = "Consolas" if sys.platform == "win32" else "DejaVu Sans Mono"
+_WIN = sys.platform == "win32"
+FAMILY = "Segoe UI" if _WIN else "DejaVu Sans"
+SEMIBOLD = "Segoe UI Semibold" if _WIN else "DejaVu Sans"
+MONO = "Consolas" if _WIN else "DejaVu Sans Mono"
+
+
+def face(weight: str = "regular", mono: bool = False) -> tuple[str, str]:
+    """(family, tk weight) for 'regular', 'semibold' or 'bold'."""
+    if mono:
+        return MONO, "normal"
+    if weight == "semibold":
+        # Segoe UI Semibold is its own family; other platforms fall back to bold
+        return SEMIBOLD, "normal" if _WIN else "bold"
+    return FAMILY, "bold" if weight == "bold" else "normal"
 
 
 def font(size: int = 13, bold: bool = False, mono: bool = False) -> ctk.CTkFont:
-    return ctk.CTkFont(family=MONO if mono else FAMILY, size=size, weight="bold" if bold else "normal")
+    family, weight = face("semibold" if bold else "regular", mono)
+    return ctk.CTkFont(family=family, size=size, weight=weight)
 
 
 def apply() -> None:

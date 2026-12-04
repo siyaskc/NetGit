@@ -22,31 +22,12 @@ WORK = ROOT / "build"
 EXE = ROOT / "dist" / "netgit.exe"
 SHORT_VERSION = ".".join(__version__.split(".")[:2])
 SETUP = ROOT / "Output" / f"NetGit-Setup-v{SHORT_VERSION}.exe"
-ICON_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 
 
 def make_icon(path: Path = ICON) -> Path:
-    """Draw the NetGit mark: a blue tile with three connected network nodes."""
-    from PIL import Image, ImageDraw
-
-    scale = 4
-    size = 256 * scale
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-
-    def box(*values):
-        return [v * scale for v in values]
-
-    draw.rounded_rectangle(box(8, 8, 248, 248), radius=56 * scale, fill="#2563EB")
-    nodes = [(76, 184), (76, 74), (184, 128)]
-    for start, end in ((0, 1), (0, 2), (1, 2)):
-        draw.line(box(*nodes[start], *nodes[end]), fill="#BFDBFE", width=15 * scale)
-    for x, y in nodes:
-        draw.ellipse(box(x - 29, y - 29, x + 29, y + 29), fill="#FFFFFF")
-    draw.ellipse(box(172, 116, 196, 140), fill="#1D4ED8")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    image.resize((256, 256), Image.LANCZOS).save(path, format="ICO", sizes=[(s, s) for s in ICON_SIZES])
-    return path
+    """Write the 3-node NetGit mark as a multi-size Windows icon."""
+    from ui.logo import save_ico
+    return save_ico(path)
 
 
 def version_file() -> Path:

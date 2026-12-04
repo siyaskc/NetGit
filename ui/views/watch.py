@@ -7,7 +7,8 @@ import customtkinter as ctk
 from core.watch import WatchMonitor
 
 from .. import theme as t
-from ..widgets import Badge, Card, WrapLabel, entry, primary_button, secondary_button, set_text, textbox
+from ..widgets import (Badge, Card, WrapLabel, entry, option_menu, primary_button, secondary_button,
+                       set_text, textbox)
 from .base import View, clear
 
 INTERVALS = {"1 s": 1.0, "2 s": 2.0, "5 s": 5.0}
@@ -83,10 +84,7 @@ class WatchView(View):
         panel.grid_columnconfigure(0, weight=1)
         self.targets = entry(panel, "Targets, comma separated (e.g. 192.168.1.1, 8.8.8.8)", 360)
         self.targets.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=12)
-        self.interval = ctk.CTkOptionMenu(
-            panel, values=list(INTERVALS), width=80, height=36, corner_radius=8, fg_color=t.SUBTLE,
-            button_color=t.BORDER_STRONG, button_hover_color=t.MUTED, text_color=t.TEXT, font=t.font(12),
-            dropdown_fg_color=t.SURFACE, dropdown_text_color=t.TEXT, dropdown_hover_color=t.SUBTLE)
+        self.interval = option_menu(panel, list(INTERVALS), width=80)
         self.interval.grid(row=0, column=1, padx=4)
         self.start_button = primary_button(panel, "Start Watching", self.toggle, width=140)
         self.start_button.grid(row=0, column=2, padx=4)

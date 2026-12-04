@@ -1,6 +1,7 @@
 """One-shot collection of the network configuration shared by all checks."""
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -146,6 +147,21 @@ class Snapshot:
         addresses = [a.get("address", "") for a in self.addresses(adapter.get("index"))]
         routable = [a for a in addresses if a and not is_apipa(a)]
         return (routable or addresses or [""])[0]
+
+    @property
+    def local_subnet(self) -> str:
+        """CIDR of the active IPv4 network, e.g. 192.168.1.0/24."""
+        adapter = self.active_adapter
+        if not adapter:
+            return ""
+        for item in self.addresses(adapter.get("index")):
+            address, prefix = item.get("address", ""), item.get("prefix")
+            if address == self.local_ip and prefix and not is_apipa(address):
+                try:
+                    return str(ipaddress.ip_network(f"{address}/{prefix}", strict=False))
+                except ValueError:
+                    return ""
+        return ""
 
     @property
     def gateway(self) -> str:

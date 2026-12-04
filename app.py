@@ -25,12 +25,12 @@ def self_test(timeout: float = 150) -> int:
         app.show("scan")
         app.start_scan()
         end = time.monotonic() + timeout
-        while app.report is None and not errors and time.monotonic() < end:
+        while (app.report is None or app.views["scan"].list.pending) and not errors and time.monotonic() < end:
             app.update()
             time.sleep(0.02)
         report = app.report
         if report is not None:
-            for name in ("dashboard", "watch", "compare", "export"):
+            for name in ("dashboard", "watch", "compare", "nmap", "export"):
                 app.show(name)
                 app.update()
         app.close()

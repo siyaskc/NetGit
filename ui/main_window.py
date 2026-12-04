@@ -14,6 +14,7 @@ from core.snapshot import Snapshot
 from engine import analyze
 
 from . import theme as t
+from .nmap_view import NmapView
 from .shell import Header, Sidebar
 from .views.compare import CompareView
 from .views.dashboard import DashboardView
@@ -22,7 +23,7 @@ from .views.scan import ScanView
 from .views.watch import WatchView
 
 VIEWS = {"dashboard": DashboardView, "scan": ScanView, "watch": WatchView,
-         "compare": CompareView, "export": ExportView}
+         "compare": CompareView, "nmap": NmapView, "export": ExportView}
 
 
 def resource_path(*parts: str) -> str:
@@ -61,6 +62,7 @@ class NetGitApp(ctk.CTk):
         self.report = None
         self.analysis = None
         self.gateway = ""
+        self.subnet = ""
         self.info_ready = False
         self.scanning = False
         self._events: queue.Queue = queue.Queue()
@@ -79,6 +81,8 @@ class NetGitApp(ctk.CTk):
         container.grid_columnconfigure(0, weight=1)
         container.grid_rowconfigure(0, weight=1)
         self.views = {key: cls(container, self) for key, cls in VIEWS.items()}
+        for view in self.views.values():
+            view.grid(row=0, column=0, sticky="nsew")
         self.current = ""
         self.show("dashboard")
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -86,10 +90,9 @@ class NetGitApp(ctk.CTk):
         self.refresh_info()
 
     def show(self, key: str):
-        if self.current:
-            self.views[self.current].grid_remove()
         self.current = key
-        self.views[key].grid(row=0, column=0, sticky="nsew")
+        # every page stays laid out; raising it avoids the flicker of re-gridding
+        self.views[key].tkraise()
         self.sidebar.select(key)
         self.views[key].on_show()
 
@@ -117,10 +120,14 @@ class NetGitApp(ctk.CTk):
 
     def _on_info(self, snapshot: Snapshot):
         self.header.update_info(snapshot.header_info())
+        self._remember(snapshot)
+        if self.current in ("watch", "nmap"):
+            self.views[self.current].on_show()
+
+    def _remember(self, snapshot: Snapshot):
         self.gateway = snapshot.gateway
+        self.subnet = snapshot.local_subnet
         self.info_ready = True
-        if self.current == "watch":
-            self.views["watch"].on_show()
 
     def start_scan(self):
         if self.scanning:
@@ -158,8 +165,7 @@ class NetGitApp(ctk.CTk):
         self._scan_ended()
         self.report, self.analysis = report, analysis
         self.header.update_info(report.system)
-        self.gateway = report.snapshot.gateway
-        self.info_ready = True
+        self._remember(report.snapshot)
         counts = report.counts()
         state = "Cancelled (partial results)" if report.cancelled else "Scan complete"
         self.views["scan"].scan_finished(
@@ -172,6 +178,9 @@ class NetGitApp(ctk.CTk):
         self._scan_ended()
         self.views["scan"].scan_finished(f"Scan failed: {message}", failed=True)
 
+    def _on_nmap(self, job, kind, value):
+        self.views["nmap"].event(job, kind, value)
+
     def _on_watch(self, monitor, data):
         self.views["watch"].sample(monitor, data)
 
@@ -179,4 +188,5 @@ class NetGitApp(ctk.CTk):
         self._closing = True
         self.scanner.cancel()
         self.views["watch"].stop()
+        self.views["nmap"].shutdown()
         self.destroy()

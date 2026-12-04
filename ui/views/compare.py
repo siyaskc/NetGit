@@ -8,8 +8,9 @@ from core.compare import compare_reports, load_report
 from core.export import build_payload
 
 from .. import theme as t
-from ..widgets import Badge, Card, WrapLabel, primary_button, secondary_button
-from .base import View, clear
+from ..blocks import DiffBlock, NoticeBlock
+from ..widgets import Card, WrapLabel, primary_button, secondary_button
+from .base import View
 
 
 class CompareView(View):
@@ -37,9 +38,7 @@ class CompareView(View):
         self.message = WrapLabel(panel, "Export a JSON report on each PC (Export & Reports), with anonymize "
                                         "turned off so values can be compared.", size=12, color=t.MUTED)
         self.message.grid(row=2, column=1, columnspan=3, sticky="ew", padx=8)
-        self.table = ctk.CTkFrame(self.scroller(2), fg_color="transparent")
-        self.table.grid(row=0, column=0, sticky="ew", padx=12)
-        self.table.grid_columnconfigure(0, weight=1)
+        self.table = self.feed(2)
 
     def _error(self, text):
         self.message.configure(text=text, text_color=t.FAIL[1])
@@ -48,7 +47,7 @@ class CompareView(View):
         self.reports[side] = data
         host = data.get("system", {}).get("hostname", "Unknown")
         self.labels[side].configure(text=f"{host}  ·  {source}", text_color=t.TEXT)
-        clear(self.table)
+        self.table.set_blocks([])
 
     def browse(self, side: str):
         path = filedialog.askopenfilename(parent=self, filetypes=[("NetGit JSON report", "*.json")])
@@ -66,7 +65,7 @@ class CompareView(View):
         self.set_report(side, build_payload(self.app.report, self.app.analysis), "current scan")
 
     def compare(self):
-        clear(self.table)
+        self.table.set_blocks([])
         if len(self.reports) < 2:
             self._error("Load both reports first.")
             return
@@ -79,18 +78,5 @@ class CompareView(View):
         if any(r.get("anonymized") for r in self.reports.values()):
             note += " Warning: anonymized placeholders cannot be compared reliably between PCs."
         self.message.configure(text=note, text_color=t.TEXT_2)
-        if not differences:
-            ctk.CTkLabel(self.table, text="No differences found in statuses or key settings.",
-                         font=t.font(13), text_color=t.MUTED).grid(row=0, column=0, pady=40)
-            return
-        for row, diff in enumerate(differences):
-            card = Card(self.table, corner_radius=10)
-            card.grid(row=row, column=0, sticky="ew", pady=3)
-            card.grid_columnconfigure(1, weight=3, uniform="col")
-            card.grid_columnconfigure((2, 3), weight=4, uniform="col")
-            Badge(card, "KEY" if diff.important else "DIFF", t.FAIL if diff.important else t.INFO).grid(
-                row=0, column=0, padx=12, pady=10)
-            WrapLabel(card, f"{diff.title}\n{diff.item}", size=12, bold=True).grid(row=0, column=1, sticky="ew")
-            for column, (name, value) in enumerate((("PC A", diff.left), ("PC B", diff.right)), 2):
-                WrapLabel(card, f"{name}\n{value}", size=12, color=t.TEXT_2).grid(
-                    row=0, column=column, sticky="ew", padx=8, pady=8)
+        self.table.set_blocks([DiffBlock(d) for d in differences]
+                              or [NoticeBlock("No differences found in statuses or key settings.")])

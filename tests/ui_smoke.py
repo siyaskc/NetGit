@@ -5,7 +5,9 @@
 import sys
 import time
 
+from engine.nmap_tool import ScanOutcome, parse_xml
 from tests.fakes import FakeRunner
+from tests.test_nmap import XML
 from ui.main_window import NetGitApp
 
 
@@ -19,6 +21,48 @@ def pump(app, until, seconds=20):
     raise AssertionError("timed out waiting for the UI")
 
 
+def scroll_benchmark(app, feed) -> None:
+    """Time to repaint after each scroll step with every result card present."""
+    app.show("scan")
+    app.update()
+    times = []
+    for step in range(60):
+        start = time.perf_counter()
+        feed.canvas.yview_moveto((step % 30) / 40)
+        app.update()
+        times.append((time.perf_counter() - start) * 1000)
+    times.sort()
+    print(f"scroll repaint: median {times[30]:.1f} ms, p95 {times[57]:.1f} ms")
+    before = feed.scroller.offset()
+    feed.to_top()
+    feed.scroller.wheel(3)
+    pump(app, lambda: feed.scroller.target is None)
+    assert feed.scroller.offset() > 100, (before, feed.scroller.offset())
+
+
+def check_nmap_page(app) -> None:
+    view = app.views["nmap"]
+    app.show("nmap")
+    view.finder = lambda: None
+    view.detect()
+    app.update()
+    assert view.guide.winfo_ismapped() and view.start_button.cget("state") == "disabled"
+    view.finder = lambda: "nmap-not-real"
+    view.detect()
+    view.target.delete(0, "end")
+    view.target.insert(0, "192.168.10.0/24")
+    view.start()
+    assert view.job is None                  # authorization not ticked
+    view.authorized.set(True)
+    view.start()                             # fake path fails cleanly
+    pump(app, lambda: view.job is None)
+    assert "Could not start Nmap" in view.status.cget("text")
+    view.show_outcome(ScanOutcome(parse_xml(XML), "nmap -sV", 3.2))
+    assert len(view.table.get_children()) == 1
+    view.copy_csv()
+    assert "192.168.10.20" in app.clipboard_get()
+
+
 def main() -> int:
     errors = []
     fake = FakeRunner()
@@ -30,20 +74,29 @@ def main() -> int:
     app.start_scan()
     pump(app, lambda: app.report is not None)
     scan = app.views["scan"]
-    assert len(scan.result_cards) == 22, len(scan.result_cards)
+    feed = scan.list
+    pump(app, lambda: not feed.pending)
+    assert len(scan.result_blocks) == 22, len(scan.result_blocks)
     assert app.analysis.primary.rule_id == "dns_failure"
 
-    card = next(c for c in scan.result_cards if c.result.check_id == "dns")
-    card.copy_button.invoke()
-    assert app.clipboard_get() == card.result.fix_command
-    card.toggle()
-    card.toggle()
+    block = next(b for b in scan.result_blocks if b.result.check_id == "dns")
+    feed.invoke(block, "copy")
+    assert app.clipboard_get() == block.result.fix_command
+    assert block.expanded                    # failures start open
+    open_height = block.height
+    below = scan.result_blocks[scan.result_blocks.index(block) + 1]
+    below_y = below.y
+    feed.invoke(block, "toggle")
+    assert block.height < open_height and below.y < below_y
+    feed.invoke(block, "toggle")
+    assert abs(below.y - below_y) < 0.01
     for choice in ("Issues", "Passed", "Other", "All"):
         scan.filter.set(choice)
-        scan._render_cards()
-        app.update()
+        scan._render()
+        pump(app, lambda: not feed.pending)
+    scroll_benchmark(app, feed)
 
-    for name in ("dashboard", "watch", "compare", "export", "scan"):
+    for name in ("dashboard", "watch", "compare", "nmap", "export", "scan"):
         app.show(name)
         app.update()
     app.show("watch")
@@ -62,6 +115,8 @@ def main() -> int:
     export.anonymize.set(False)
     export.refresh()
     assert "192.168.10." in export.content
+
+    check_nmap_page(app)
 
     scan.smb.insert(0, "bad;host")
     app.start_scan()
