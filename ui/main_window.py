@@ -21,9 +21,11 @@ from .views.dashboard import DashboardView
 from .views.export import ExportView
 from .views.scan import ScanView
 from .views.watch import WatchView
+from .wireshark_view import WiresharkView
 
 VIEWS = {"dashboard": DashboardView, "scan": ScanView, "watch": WatchView,
-         "compare": CompareView, "nmap": NmapView, "export": ExportView}
+         "compare": CompareView, "nmap": NmapView, "wireshark": WiresharkView,
+         "export": ExportView}
 
 
 def resource_path(*parts: str) -> str:
@@ -63,6 +65,7 @@ class NetGitApp(ctk.CTk):
         self.analysis = None
         self.gateway = ""
         self.subnet = ""
+        self.adapter = ""
         self.info_ready = False
         self.scanning = False
         self._events: queue.Queue = queue.Queue()
@@ -127,6 +130,7 @@ class NetGitApp(ctk.CTk):
     def _remember(self, snapshot: Snapshot):
         self.gateway = snapshot.gateway
         self.subnet = snapshot.local_subnet
+        self.adapter = snapshot.header_info().get("adapter", "")
         self.info_ready = True
 
     def start_scan(self):
@@ -181,6 +185,9 @@ class NetGitApp(ctk.CTk):
     def _on_nmap(self, job, kind, value):
         self.views["nmap"].event(job, kind, value)
 
+    def _on_capture(self, job, kind, value):
+        self.views["wireshark"].event(job, kind, value)
+
     def _on_watch(self, monitor, data):
         self.views["watch"].sample(monitor, data)
 
@@ -189,4 +196,5 @@ class NetGitApp(ctk.CTk):
         self.scanner.cancel()
         self.views["watch"].stop()
         self.views["nmap"].shutdown()
+        self.views["wireshark"].shutdown()
         self.destroy()

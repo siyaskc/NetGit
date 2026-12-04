@@ -40,6 +40,9 @@ class FakeRunner(Runner):
                          for n in ("Dhcp", "Dnscache", "NlaSvc", "LanmanWorkstation")]
         self.events: list = []
         self.offset = 0.02
+        self.reboot = {"uptime_hours": 30.5, "servicing": False, "windows_update": False,
+                       "computer_rename": False, "file_renames": 0, "driver_renames": 0,
+                       "network_devices": [], "devices_checked": True, "tcpip_events": 0}
         self.commands: list = []
 
     def run(self, args, timeout=20, encoding=None):
@@ -62,6 +65,8 @@ class FakeRunner(Runner):
         return CmdResult(1, "")
 
     def ps_json(self, script, timeout=30):
+        if "LastBootUpTime" in script:
+            return self.reboot
         if "Get-NetAdapter -ErrorAction" in script:
             return self.snapshot
         if "Get-NetNeighbor" in script:

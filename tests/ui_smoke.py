@@ -6,6 +6,7 @@ import sys
 import time
 
 from engine.nmap_tool import ScanOutcome, parse_xml
+from engine.wireshark_tool import Interface, Tools, analyze_packets
 from tests.fakes import FakeRunner
 from tests.test_nmap import XML
 from ui.main_window import NetGitApp
@@ -63,6 +64,30 @@ def check_nmap_page(app) -> None:
     assert "192.168.10.20" in app.clipboard_get()
 
 
+def check_wireshark_page(app) -> None:
+    view = app.views["wireshark"]
+    app.show("wireshark")
+    view.finder = lambda: None
+    view.detect()
+    app.update()
+    assert view.guide.winfo_ismapped() and view.start_button.cget("state") == "disabled"
+    view.finder = lambda: Tools("tshark-not-real", "dumpcap-not-real", "gui")
+    view.lister = lambda tools: [Interface("dev1", "Wi-Fi"), Interface("dev2", "Ethernet")]
+    view.detect()
+    view.load_interfaces()
+    pump(app, lambda: view.interfaces)
+    assert view.interface.get() == "Ethernet"          # the active adapter is preselected
+    view.start()
+    assert view.job is None                             # authorization not ticked
+    view.authorized.set(True)
+    view.start()                                        # fake dumpcap fails cleanly
+    pump(app, lambda: view.job is None)
+    assert "Could not start the capture" in view.status.cget("text")
+    view._show(analyze_packets([], "dns"))
+    pump(app, lambda: not view.list.pending)
+    assert len(view.insight_blocks) == 1
+
+
 def main() -> int:
     errors = []
     fake = FakeRunner()
@@ -76,7 +101,7 @@ def main() -> int:
     scan = app.views["scan"]
     feed = scan.list
     pump(app, lambda: not feed.pending)
-    assert len(scan.result_blocks) == 22, len(scan.result_blocks)
+    assert len(scan.result_blocks) == 23, len(scan.result_blocks)
     assert app.analysis.primary.rule_id == "dns_failure"
 
     block = next(b for b in scan.result_blocks if b.result.check_id == "dns")
@@ -96,7 +121,7 @@ def main() -> int:
         pump(app, lambda: not feed.pending)
     scroll_benchmark(app, feed)
 
-    for name in ("dashboard", "watch", "compare", "nmap", "export", "scan"):
+    for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "export", "scan"):
         app.show(name)
         app.update()
     app.show("watch")
@@ -117,6 +142,7 @@ def main() -> int:
     assert "192.168.10." in export.content
 
     check_nmap_page(app)
+    check_wireshark_page(app)
 
     scan.smb.insert(0, "bad;host")
     app.start_scan()

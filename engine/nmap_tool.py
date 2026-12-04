@@ -7,7 +7,6 @@ from __future__ import annotations
 import csv
 import io
 import ipaddress
-import os
 import re
 import subprocess
 import sys
@@ -19,6 +18,8 @@ from pathlib import Path
 
 from core.netutil import is_valid_target
 from core.runner import CREATE_NO_WINDOW, IS_WINDOWS
+
+from .external import first_file, program_files, under_program_files
 
 DOWNLOAD_URL = "https://nmap.org/download.html"
 INSTALL_COMMAND = "winget install --id Insecure.Nmap -e"
@@ -61,32 +62,19 @@ def candidate_paths() -> list[Path]:
                 with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Nmap", 0,
                                     winreg.KEY_READ | view) as key:
                     folder = winreg.QueryValueEx(key, "")[0]
-                    if _under_program_files(folder):
+                    if under_program_files(folder):
                         found.append(Path(folder) / "nmap.exe")
             except OSError:
                 continue
     except ImportError:
         pass
-    for base in _program_files():
+    for base in program_files():
         found.append(Path(base) / "Nmap" / "nmap.exe")
     return found
 
 
-def _program_files() -> list[str]:
-    names = ("ProgramFiles(x86)", "ProgramW6432", "ProgramFiles")
-    return list(dict.fromkeys(os.environ[n] for n in names if os.environ.get(n)))
-
-
-def _under_program_files(folder: str) -> bool:
-    target = os.path.normcase(os.path.abspath(folder))
-    return any(target.startswith(os.path.normcase(base) + os.sep) for base in _program_files())
-
-
 def find_nmap(paths: list[Path] | None = None) -> str | None:
-    for path in candidate_paths() if paths is None else paths:
-        if path.is_file():
-            return str(path)
-    return None
+    return first_file(candidate_paths() if paths is None else paths)
 
 
 _RANGE = re.compile(r"^((?:\d{1,3}\.){3})(\d{1,3})-(\d{1,3})$")

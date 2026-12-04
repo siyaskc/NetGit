@@ -1,32 +1,20 @@
 """Nmap Scanner page."""
 from __future__ import annotations
 
-import os
-import subprocess
 import threading
 import time
-import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
-from core.runner import IS_WINDOWS
 from engine import nmap_tool as nmap
+from engine.external import open_unelevated
 
 from . import theme as t
 from .views.base import View
 from .widgets import Card, WrapLabel, entry, option_menu, primary_button, secondary_button, set_text, textbox
 
 COLUMNS = (("state", "State", 80), ("service", "Service", 130), ("details", "Version / Details", 380))
-
-
-def open_url(url: str) -> None:
-    """Through Explorer, so the browser does not inherit NetGit's admin rights."""
-    if IS_WINDOWS:
-        explorer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "explorer.exe")
-        subprocess.Popen([explorer, url])
-    else:
-        webbrowser.open(url)
 
 
 def style_table(widget) -> None:
@@ -68,7 +56,7 @@ class NmapView(View):
                   size=12, color=t.WARN[1]).grid(row=1, column=0, columnspan=3, sticky="ew", padx=16)
         buttons = ctk.CTkFrame(self.guide, fg_color="transparent")
         buttons.grid(row=2, column=0, sticky="w", padx=12, pady=(8, 12))
-        primary_button(buttons, "Open Download Page", lambda: open_url(nmap.DOWNLOAD_URL), width=170).pack(
+        primary_button(buttons, "Open Download Page", lambda: open_unelevated(nmap.DOWNLOAD_URL), width=170).pack(
             side="left", padx=4)
         secondary_button(buttons, "Copy winget Command", lambda: self._clipboard(nmap.INSTALL_COMMAND),
                          width=170).pack(side="left", padx=4)

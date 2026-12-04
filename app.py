@@ -30,7 +30,7 @@ def self_test(timeout: float = 150) -> int:
             time.sleep(0.02)
         report = app.report
         if report is not None:
-            for name in ("dashboard", "watch", "compare", "nmap", "export"):
+            for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "export"):
                 app.show(name)
                 app.update()
         app.close()
