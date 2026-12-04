@@ -25,7 +25,7 @@ KEY_FACTS = [
     ("link_speed", "mbps", "Link speed (Mbps)"), ("vlan", "vlan", "VLAN ID"),
     ("mtu", "mtu", "Path MTU"), ("proxy", "server", "Proxy server"), ("proxy", "pac", "PAC script"),
     ("firewall", "public_on_lan", "Public profile on LAN"), ("firewall", "disabled", "Firewall off for"),
-    ("services", "stopped", "Stopped services"), ("vpn", "active", "Active VPN"),
+    ("uptime", "pending", "Restart pending"), ("services", "stopped", "Stopped services"), ("vpn", "active", "Active VPN"),
 ]
 
 

@@ -1,4 +1,4 @@
-"""Layer 4 / OS checks: firewall profiles, services and outbound ports."""
+"""Layer 4 / OS checks: firewall, services, outbound ports, uptime and pending restart."""
 from __future__ import annotations
 
 from ..models import Layer, Status
@@ -140,8 +140,80 @@ def ports(ctx: Context):
                   details=details, facts=facts)
 
 
+# Read-only look at the places Windows records that a restart is still outstanding.
+# TCP/IP events 4227 and 4231 record failed connections due to port reuse or exhaustion.
+REBOOT_SCRIPT = (
+    "$os=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop;"
+    "$up=((Get-Date)-$os.LastBootUpTime).TotalHours;"
+    "$sm='HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager';"
+    "$cbs=Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending';"
+    "$wu=Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired';"
+    "$ren=@((Get-ItemProperty -Path $sm -Name PendingFileRenameOperations -ErrorAction SilentlyContinue)."
+    "PendingFileRenameOperations | Where-Object { $_ });"
+    "$cn='HKLM:\\SYSTEM\\CurrentControlSet\\Control\\ComputerName';"
+    "$rename=(Get-ItemProperty ($cn + '\\ActiveComputerName')).ComputerName -ne "
+    "(Get-ItemProperty ($cn + '\\ComputerName')).ComputerName;"
+    "$nic=@(); $nicok=$true; try { $nic=@(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode=14' "
+    "-ErrorAction Stop | Where-Object { $_.PNPClass -eq 'Net' } | ForEach-Object { '' + $_.Name }) } "
+    "catch { $nicok=$false };"
+    "$ev=0; try { $ev=@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Tcpip';Id=4227,4231;"
+    "StartTime=(Get-Date).AddDays(-7)} -MaxEvents 100 -ErrorAction Stop).Count } "
+    "catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $ev=-1 } };"
+    "ConvertTo-Json -InputObject @{uptime_hours=[math]::Round($up,1);servicing=$cbs;windows_update=$wu;"
+    "computer_rename=[bool]$rename;file_renames=$ren.Count;"
+    "driver_renames=@($ren | Where-Object { $_ -like '*\\drivers\\*.sys*' }).Count;"
+    "network_devices=$nic;devices_checked=$nicok;tcpip_events=$ev} -Depth 3 -Compress"
+)
+LONG_UPTIME_DAYS = 14
+
+
+def uptime_reboot(ctx: Context):
+    data = ctx.runner.ps_json(REBOOT_SCRIPT)
+    days = round(float(data["uptime_hours"]) / 24, 1)
+    devices = [d for d in as_list(data.get("network_devices")) if d]
+    reasons = []
+    if devices:
+        reasons.append(f"network device awaiting restart: {', '.join(devices)}")
+    if data.get("windows_update"):
+        reasons.append("Windows Update")
+    if data.get("servicing"):
+        reasons.append("component servicing")
+    if data.get("computer_rename"):
+        reasons.append("computer rename")
+    events = int(data.get("tcpip_events") or 0)
+    renames = int(data.get("file_renames") or 0)
+    long_uptime = days >= LONG_UPTIME_DAYS
+    facts = {"uptime_days": days, "pending": bool(reasons), "reasons": reasons,
+             "network_devices": devices, "long_uptime": long_uptime, "tcpip_events": max(events, 0)}
+    details = [f"Up for {days} days since the last full boot",
+               f"Pending restart: {'; '.join(reasons) if reasons else 'none detected'}",
+               f"TCP/IP port errors (events 4227/4231, 7 days): {events if events >= 0 else 'could not read'}"]
+    if renames:
+        # installers and antivirus queue these constantly, so on their own they prove little
+        details.append(f"Queued file replacements: {renames} ({int(data.get('driver_renames') or 0)} driver files)")
+    if not data.get("devices_checked", True):
+        details.append("Network device restart state could not be read.")
+    notes = []
+    if reasons:
+        notes.append("a restart is pending")
+    if long_uptime:
+        notes.append(f"uptime is {days:.0f} days")
+    if events > 0:
+        notes.append(f"{events} TCP/IP port error(s) were logged this week")
+    if not notes:
+        return result(Status.PASS, f"Uptime {days} days; no pending restart detected.", details=details,
+                      facts=facts)
+    summary = "; ".join(notes)
+    return result(Status.FAIL if devices else Status.WARN, summary[0].upper() + summary[1:] + ".",
+                  details=details, facts=facts, fix_command="shutdown /r /t 60",
+                  recommendation="Save your work, then use Restart (not Shut down: Fast Startup keeps the "
+                                 "kernel session alive). Rescan afterwards.")
+
+
 CHECKS = [
     CheckSpec("firewall", "Windows Firewall Profile", Layer.OS, firewall),
     CheckSpec("services", "Critical Windows Services", Layer.OS, services),
     CheckSpec("ports", "Outbound TCP Ports", Layer.OS, ports),
+    CheckSpec("uptime", "System Uptime & Pending Reboot", Layer.OS, uptime_reboot,
+              needs_snapshot=False),
 ]

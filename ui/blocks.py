@@ -30,9 +30,9 @@ class Block:
                t.PASS[1] if done else t.ACCENT_HOVER, "semibold", anchor="center")
         self.region(x, y, width, BUTTON_H, name, lambda: feed.copy(self, name, text_to_copy))
 
-    def command(self, p, x, y, width, command) -> float:
+    def command(self, p, x, y, width, command, caption="") -> float:
         """Grey monospace box; returns its height."""
-        caption = "Command  \u00b7  review before running; NetGit never runs it"
+        caption = caption or "Command  \u00b7  review before running; NetGit never runs it"
         probe = p.text_width(max(command.splitlines(), key=len), 12) if command else 0
         lines = command.count("\n") + 1 + int(probe // max(width - 24, 1))
         # measure first, then draw the background underneath
@@ -75,10 +75,12 @@ class NoticeBlock(Block):
 class ResultBlock(Block):
     """One check: compact row that expands to details, advice and the fix command."""
 
-    def __init__(self, result, expanded: bool = False):
+    def __init__(self, result, expanded: bool = False, copy_label: str = "Copy Fix Command",
+                 caption: str = "", footer: str = ""):
         super().__init__()
         self.result = result
         self.expanded = expanded
+        self.copy_label, self.caption, self.footer = copy_label, caption, footer
 
     def draw(self, p, feed, width):
         r = self.result
@@ -116,7 +118,7 @@ class ResultBlock(Block):
         p.text(text_x, 11, r.title, 13, t.TEXT, "semibold")
         p.text(text_x, 33, r.summary, 12, t.TEXT_2, width=text_w)
         if r.fix_command:
-            self.button(p, feed, width - 144, head / 2 - BUTTON_H / 2, "copy", "Copy Fix Command",
+            self.button(p, feed, width - 144, head / 2 - BUTTON_H / 2, "copy", self.copy_label,
                         r.fix_command)
 
         if self.expanded:
@@ -130,8 +132,8 @@ class ResultBlock(Block):
                 p.text(text_x, y, value, 12, t.TEXT_2, width=inner)
                 y += h + 8
             if r.fix_command:
-                y += self.command(p, text_x, y, inner, r.fix_command) + 8
-            p.text(text_x, y, f"{r.layer}  \u00b7  {r.duration_ms} ms", 10, t.MUTED)
+                y += self.command(p, text_x, y, inner, r.fix_command, self.caption) + 8
+            p.text(text_x, y, self.footer or f"{r.layer}  \u00b7  {r.duration_ms} ms", 10, t.MUTED)
         self.region(0, 0, width, head, "toggle", lambda: feed.toggle(self))
         # keep the copy button above the header's toggle area
         self.regions.sort(key=lambda item: item[4] != "toggle")
