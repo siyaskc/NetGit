@@ -21,11 +21,11 @@ class Block:
     def region(self, x, y, w, h, name, action):
         self.regions.append((x, y, x + w, y + h, name, action))
 
-    def button(self, p, feed, x, y, name, label, text_to_copy, width=132):
+    def button(self, p, feed, x, y, name, label, text_to_copy, width=132, under=t.SURFACE):
         """Copy button. Nothing is ever executed."""
         done = self.copied == name
         p.box(x, y, width, BUTTON_H, 7, t.PASS[0] if done else t.ACCENT_SOFT,
-              t.PASS[0] if done else t.ACCENT_BORDER)
+              t.PASS[0] if done else t.ACCENT_BORDER, under)
         p.text(x + width / 2, y + BUTTON_H / 2, "Copied \u2713" if done else label, 11,
                t.PASS[1] if done else t.ACCENT_HOVER, "semibold", anchor="center")
         self.region(x, y, width, BUTTON_H, name, lambda: feed.copy(self, name, text_to_copy))
@@ -188,15 +188,16 @@ class BannerBlock(Block):
         p.text(20, 15, "AI Root-Cause Summary", 15, t.ACCENT_HOVER, "bold")
         x = 20 + p.text_width("AI Root-Cause Summary", 15, "bold") + 12
         label, colors = t.VERDICT[a.verdict]
-        x += p.pill(x, 15, label, colors) + 8
+        x += p.pill(x, 15, label, colors, under=t.ACCENT_SOFT) + 8
         if self.partial:
-            p.pill(x, 15, "PARTIAL SCAN", t.WARN)
-        self.button(p, feed, width - 138, 11, "summary", "Copy Summary", self.as_text(), 118)
+            p.pill(x, 15, "PARTIAL SCAN", t.WARN, under=t.ACCENT_SOFT)
+        self.button(p, feed, width - 138, 11, "summary", "Copy Summary", self.as_text(), 118,
+                    under=t.ACCENT_SOFT)
         y = 50
         p.text(20, y, a.summary, 14, t.TEXT, width=inner)
         y += summary_h + 12
         if panel_h:
-            p.card(20, y, inner, panel_h, border=t.ACCENT_BORDER, shadow=False)
+            p.card(20, y, inner, panel_h, border=t.ACCENT_BORDER, shadow=False, under=t.ACCENT_SOFT)
             p.text(36, y + 11, "Step-by-Step Recommended Solutions", 12, t.TEXT, "semibold")
             row = y + 38
             for number, (step, h) in enumerate(zip(steps, step_heights), 1):
