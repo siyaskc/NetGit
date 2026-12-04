@@ -94,6 +94,21 @@ class Scenarios(unittest.TestCase):
         for rule in ("hosts_override", "clock", "mtu"):
             self.assertIn(rule, found)
 
+    def test_uptime_and_pending_reboot(self):
+        fake = FakeRunner()
+        fake.reboot.update(uptime_hours=24 * 40, file_renames=6)
+        report, analysis = scan(fake)
+        self.assertEqual(report.get("uptime").status, Status.WARN)
+        self.assertEqual(analysis.primary.rule_id, "pending_reboot")
+        self.assertEqual(analysis.primary.severity.name, "LOW")
+        fake.reboot.update(uptime_hours=5, file_renames=9, windows_update=False)
+        self.assertEqual(scan(fake)[0].get("uptime").status, Status.PASS)   # renames alone prove little
+        fake.reboot.update(network_devices=["Intel I219-LM"], windows_update=True)
+        report, analysis = scan(fake)
+        self.assertEqual(report.get("uptime").status, Status.FAIL)
+        self.assertIn("Intel I219-LM", analysis.summary)
+        self.assertEqual(len(report.results), 23)
+
     def test_no_data_is_never_healthy(self):
         class Dead(Runner):
             def run(self, args, timeout=20, encoding=None):

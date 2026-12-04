@@ -292,9 +292,35 @@ def _clock(f):
         return f"the PC clock is off by {abs(offset):.0f} seconds, which can break sign-in and HTTPS"
 
 
+def pending_reboot(f: Facts):
+    pending = f.get("uptime", "pending", False)
+    long_uptime = f.get("uptime", "long_uptime", False)
+    events = f.get("uptime", "tcpip_events", 0)
+    if not (pending or long_uptime or events):
+        return None
+    devices = f.get("uptime", "network_devices", [])
+    days = f.get("uptime", "uptime_days", 0)
+    if devices:
+        severity, cause = Severity.HIGH, f"a network device ({devices[0]}) is waiting for a restart to work properly"
+    elif pending:
+        severity = Severity.MEDIUM
+        cause = f"Windows is waiting for a restart ({', '.join(f.get('uptime', 'reasons', []))})"
+    elif events:
+        severity = Severity.MEDIUM
+        cause = f"Windows logged {events} TCP/IP port reuse or exhaustion error(s) this week"
+    else:
+        severity = Severity.LOW
+        cause = f"this PC has not had a full restart for {days:.0f} days, which can leave stale network state"
+    steps = ["Save open work and use Restart (not Shut down), then run the scan again."]
+    if events:
+        steps.append("If port errors return, find the process holding many connections with netstat -ano.")
+    return Diagnosis("pending_reboot", severity, "Restart needed", cause, steps, ["uptime"],
+                     "High" if devices or pending else "Medium", f.command("uptime"))
+
+
 RULES = [
     link_down, dhcp_failure, ip_conflict, bad_ip_config, gateway_down, upstream_down, dns_failure,
-    proxy_broken, hosts_hijack,
+    proxy_broken, hosts_hijack, pending_reboot,
     simple("services", "services", Severity.HIGH, "Stopped network services", _services,
            ["Review services.msc and start the listed services.", "Check what disabled them."]),
     simple("link_speed", "link_speed", Severity.MEDIUM, "Slow or mismatched link", _duplex,

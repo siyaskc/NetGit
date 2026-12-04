@@ -22,13 +22,14 @@ software may warn about them. Uninstall from Settings > Apps.
 | Watch Mode | Live ping, loss and jitter graphs with a drop/recovery log |
 | Compare PCs | Differences between a problem PC and a working one (JSON reports) |
 | Nmap Scanner | Host discovery, service versions, OS and vulnerability scripts; results table and CSV |
+| Wireshark / TShark | Timed capture with quick filters, plain-English findings, open or save the .pcap |
 | Export & Reports | TXT/JSON reports with anonymization (on by default) |
 
 ### Checks
 
 - **L1/L2:** adapter and cable, link speed/duplex, MAC randomization, ARP duplicate MACs, VLAN ID, Wi-Fi signal/band
 - **L3:** APIPA, DHCP/static and subnet, Event ID 4199 conflicts, gateway ping/jitter, raw internet reachability, MTU, 5-hop trace, IPv6
-- **L4/OS:** firewall profiles, critical services, outbound TCP 53/80/443/445/3389
+- **L4/OS:** firewall profiles, critical services, outbound TCP 53/80/443/445/3389, uptime and pending reboot
 - **L7:** DNS per server vs raw IP, hosts file, NTP skew, registry proxy, VPN adapters
 
 TCP 445 and 3389 need a target host. On domain-joined PCs, 445 defaults to the internal DNS server.
@@ -46,6 +47,14 @@ Needs [Nmap](https://nmap.org/download.html) installed under Program Files (keep
 NetGit does not bundle it. The vulnerability profile runs `-O --script "vuln and not dos"`; it is
 intrusive and asks for confirmation. Only scan networks you are authorized to test. Nmap has its own
 [license](https://nmap.org/npsl/) with terms that affect commercial products that drive it.
+
+## Wireshark / TShark
+
+Needs [Wireshark](https://www.wireshark.org/download.html) with TShark and Npcap under Program Files.
+NetGit captures with `dumpcap` (10, 30 or 60 s, not promiscuous, up to 50 MB) and decodes with `tshark`.
+Filters: All Traffic, DNS Errors, DHCP Handshake, ARP/Broadcasts, TCP Retransmissions. Captures are kept
+in `%LOCALAPPDATA%\NetGit\captures` (last ten) and may contain sensitive data. Capture only where
+you are authorized.
 
 ## Run from source
 
@@ -117,7 +126,8 @@ Both GitHub workflows (**CI** and **Release**) run only when started by hand.
 app.py          desktop application
 build.py        icon generator, PyInstaller and installer build
 installer.iss   Inno Setup wizard
-engine/nmap_tool.py  Nmap detection, execution and parsing
+engine/nmap_tool.py       Nmap detection, execution and parsing
+engine/wireshark_tool.py  packet capture and plain-English analysis
 core/           diagnostics, watch mode, export, anonymizer, report comparison
 engine/         NetGit AI root-cause reasoning
 ui/             CustomTkinter interface (light theme)
