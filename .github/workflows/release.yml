@@ -1,0 +1,108 @@
+name: Release
+# Manual only: Actions tab > Release > Run workflow
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Also publish a GitHub Release with the installer"
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: release
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Unit tests
+        run: python -m unittest -v
+      - name: UI test (simulated network)
+        run: python -m tests.ui_smoke
+        timeout-minutes: 5
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          python -c "import sys, build; sys.exit(0 if build.find_iscc() else 1)"
+          if ($LASTEXITCODE -ne 0) {
+            choco install innosetup --version=6.7.1 --no-progress -y
+            if ($LASTEXITCODE -ne 0) { choco install innosetup --no-progress -y }
+            if ($LASTEXITCODE -ne 0) { throw 'Could not install Inno Setup' }
+          }
+          exit 0
+      - name: Build netgit.exe and the installer
+        run: python build.py --installer
+      - name: Verify install, shortcuts, packaged app and uninstall
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-Item Output\NetGit-Setup-v*.exe).FullName
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup failed with exit code $($p.ExitCode)" }
+          $app = Join-Path $env:ProgramFiles 'NetGit\netgit.exe'
+          $expected = @(
+            $app,
+            (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'NetGit\NetGit.lnk'),
+            (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'NetGit.lnk'))
+          foreach ($path in $expected) { if (-not (Test-Path $path)) { throw "Missing after install: $path" } }
+          $t = Start-Process $app -ArgumentList '--self-test' -PassThru
+          if (-not $t.WaitForExit(200000)) { $t.Kill(); throw 'Packaged app self-test hung' }
+          if ($t.ExitCode -ne 0) { throw "Packaged app self-test failed with exit code $($t.ExitCode)" }
+          Write-Host 'Packaged app self-test passed'
+          $u = Start-Process (Join-Path $env:ProgramFiles 'NetGit\unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Uninstall failed with exit code $($u.ExitCode)" }
+          Start-Sleep -Seconds 5
+          if (Test-Path $app) { throw 'netgit.exe still present after uninstall' }
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetGit-Setup
+          path: |
+            Output/NetGit-Setup-v*.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Upload portable executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: netgit-portable
+          path: |
+            dist/netgit.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: ${{ inputs.publish_release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*"
+          path: files
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: build-${{ github.run_number }}
+        run: |
+          setup=$(find files -name 'NetGit-Setup-v*.exe' | head -n1)
+          exe=$(find files -name 'netgit.exe' | head -n1)
+          sums=$(find files -name 'SHA256SUMS.txt' | head -n1)
+          version=$(basename "$setup" .exe); version=${version#NetGit-Setup-}
+          gh release create "$TAG" "$setup" "$exe" "$sums" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "NetGit $version (build $GITHUB_RUN_NUMBER)" \
+            --notes "Built from commit $GITHUB_SHA. The executables are not code-signed, so Windows SmartScreen may warn. Check SHA256SUMS.txt."
