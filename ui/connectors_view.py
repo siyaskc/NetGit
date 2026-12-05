@@ -13,7 +13,7 @@ from . import theme as t
 from .blocks import NoticeBlock, ResultBlock, SectionBlock
 from .feed import Feed
 from .views.base import View
-from .widgets import Card, WrapLabel, entry, primary_button, secondary_button, set_text, textbox
+from .widgets import Card, Segmented, WrapLabel, entry, primary_button, secondary_button, set_text, textbox
 
 TABS = ("Threat Intel", "Alerts", "Cloud Sync")
 SAVED = "Saved (encrypted). Type to replace."
@@ -28,7 +28,7 @@ def check(master, text, variable, command):
 
 class ConnectorsView(View):
     title = "API Connectors"
-    subtitle = "Optional integrations. Nothing is sent anywhere until you set one up and use it."
+    subtitle = "Optional integrations. No connector sends anything until you set it up and use it."
 
     def __init__(self, master, app):
         super().__init__(master, app)
@@ -42,12 +42,7 @@ class ConnectorsView(View):
         self.status: dict[str, WrapLabel] = {}
         self.toggles: dict[str, ctk.BooleanVar] = {}
 
-        self.tabs = ctk.CTkSegmentedButton(
-            self, values=list(TABS), command=self.select, font=t.font(12, True), height=32,
-            fg_color=t.SUBTLE, selected_color=t.ACCENT, selected_hover_color=t.ACCENT_HOVER,
-            unselected_color=t.SUBTLE, unselected_hover_color=t.BORDER, text_color=t.TEXT)
-        for button in self.tabs._buttons_dict.values():
-            button.configure(width=110)
+        self.tabs = Segmented(self, TABS, command=self.select, width=110)
         self.tabs.grid(row=1, column=0, sticky="w", padx=24, pady=(0, 8))
         self.grid_rowconfigure(2, weight=1)
         self.pages = {}
@@ -93,9 +88,10 @@ class ConnectorsView(View):
 
     def _bar(self, card, row, section):
         bar = ctk.CTkFrame(card, fg_color="transparent")
-        bar.grid(row=row, column=0, columnspan=2, sticky="w", padx=12, pady=(6, 2))
+        bar.grid(row=row, column=0, columnspan=2, sticky="w", padx=12, pady=(6, 12))
         self.status[section] = WrapLabel(card, "", size=11, color=t.MUTED)
-        self.status[section].grid(row=row + 1, column=0, columnspan=2, sticky="ew", padx=16, pady=(0, 8))
+        self.status[section].grid(row=row + 1, column=0, columnspan=2, sticky="ew", padx=16, pady=(0, 10))
+        self.status[section].grid_remove()          # takes no space until there is something to say
         return bar
 
     def _threats(self, page):
@@ -159,13 +155,12 @@ class ConnectorsView(View):
 
     def select(self, name):
         self.tabs.set(name)
-        for key, button in self.tabs._buttons_dict.items():
-            button.configure(text_color=t.SURFACE if key == name else t.TEXT)
         self.pages[name].tkraise()
 
     # -- state
     def say(self, section, text, color=t.MUTED):
         self.status[section].configure(text=text, text_color=color)
+        self.status[section].grid()
 
     def refresh(self):
         for name, box in self.entries.items():

@@ -14,7 +14,9 @@ class Packaging(unittest.TestCase):
         args = build.pyinstaller_args()
         for flag in ("--onefile", "--noconsole", "--uac-admin", "--icon", "--collect-all"):
             self.assertIn(flag, args)
-        self.assertEqual(build.SETUP.name, "NetGit-Setup-v1.0.exe")
+        self.assertEqual(build.SETUP.name, "NetGit-Setup-v2.0.exe")
+        self.assertIn(f'#define ShortVersion "{build.SHORT_VERSION}"',
+                      (ROOT / "installer.iss").read_text(encoding="utf-8"))
 
     def test_installer_script(self):
         script = (ROOT / "installer.iss").read_text(encoding="utf-8")

@@ -120,12 +120,15 @@ class FakeHttp:
         self.calls: list = []
         self.bad: set = set()
         self.status: dict = {}        # substring of the URL -> HTTP status
+        self.release: dict | None = None
 
     def request(self, method, url, headers, body=None, timeout=15):
         self.calls.append((method, url, headers, body))
         for part, code in self.status.items():
             if part in url:
                 return code, b"{}"
+        if "api.github.com" in url:
+            return (200, json.dumps(self.release).encode()) if self.release else (404, b"{}")
         bad = any(url.endswith(ip) for ip in self.bad)
         if "abuseipdb" in url:
             return 200, json.dumps({"data": {"abuseConfidenceScore": 97 if bad else 0,

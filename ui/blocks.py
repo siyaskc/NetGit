@@ -225,9 +225,10 @@ class TilesBlock(Block):
         self.counts = counts
 
     def draw(self, p, feed, width):
-        entries = (("PASS", "PASS"), ("WARN", "WARN"), ("FAIL", "FAIL"), ("SKIP", "SKIPPED"))
+        # every status, so the tiles add up to the number of checks
+        entries = (("PASS", "PASS"), ("WARN", "WARN"), ("FAIL", "FAIL"), ("INFO", "INFO"), ("SKIP", "SKIPPED"))
         gap = 12
-        each = (width - gap * 3) / 4
+        each = (width - gap * (len(entries) - 1)) / len(entries)
         for index, (key, label) in enumerate(entries):
             x = index * (each + gap)
             p.card(x, 0, each, 86)

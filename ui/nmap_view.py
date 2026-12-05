@@ -12,7 +12,8 @@ from engine.external import open_unelevated
 
 from . import theme as t
 from .views.base import View
-from .widgets import Card, WrapLabel, entry, option_menu, primary_button, secondary_button, set_text, textbox
+from .widgets import (Card, Progress, WrapLabel, entry, option_menu, primary_button, secondary_button, set_text,
+                      textbox)
 
 COLUMNS = (("state", "State", 80), ("service", "Service", 130), ("details", "Version / Details", 380))
 
@@ -81,14 +82,12 @@ class NmapView(View):
                         border_width=2, corner_radius=4).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=2)
         self.description = WrapLabel(form, "", size=11, color=t.MUTED)
         self.description.grid(row=1, column=2, columnspan=2, sticky="ew", padx=4)
-        self.progress = ctk.CTkProgressBar(form, height=6, corner_radius=3, fg_color=t.SUBTLE,
-                                           progress_color=t.ACCENT)
+        self.progress = Progress(form)
         self.progress.grid(row=2, column=0, columnspan=4, sticky="ew", padx=14, pady=(6, 0))
-        self.progress.set(0)
         self.status = WrapLabel(form, "Ready.", size=11, color=t.MUTED)
         self.status.grid(row=3, column=0, columnspan=4, sticky="ew", padx=14, pady=(2, 8))
 
-        results = Card(self)
+        results = self.results = Card(self)
         results.grid(row=3, column=0, sticky="nsew", padx=24, pady=(0, 16))
         self.grid_rowconfigure(3, weight=1)
         results.grid_columnconfigure(0, weight=1)
@@ -145,6 +144,13 @@ class NmapView(View):
         self.copy_button.configure(state=state)
         self.save_button.configure(state=state)
 
+    def _show_results(self):
+        """Without Nmap and without earlier results, an empty table only crowds out the install guide."""
+        if self.nmap_path or self.hosts:
+            self.results.grid()
+        else:
+            self.results.grid_remove()
+
     def detect(self):
         self.nmap_path = self.finder()
         if self.nmap_path:
@@ -154,6 +160,7 @@ class NmapView(View):
             self.guide.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 8))
             self._say("Install Nmap to enable scanning.", t.WARN[1])
         self.start_button.configure(state="normal" if self.nmap_path else "disabled")
+        self._show_results()
 
     def on_show(self):
         if not self.job and not self.nmap_path:
@@ -241,6 +248,7 @@ class NmapView(View):
                 self.details[child] = self._detail_text(
                     f"{host.address} {port.number}/{port.protocol} {port.service} {port.version}", port.scripts)
         self._enable_export()
+        self._show_results()
         if outcome.cancelled:
             self._say("Scan stopped.", t.WARN[1])
         elif outcome.error:
