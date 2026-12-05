@@ -23,6 +23,7 @@ software may warn about them. Uninstall from Settings > Apps.
 | Compare PCs | Differences between a problem PC and a working one (JSON reports) |
 | Nmap Scanner | Host discovery, service versions, OS and vulnerability scripts; results table and CSV |
 | Wireshark / TShark | Timed capture with quick filters, plain-English findings, open or save the .pcap |
+| API Connectors | AbuseIPDB/VirusTotal checks, Slack/Teams alerts, optional Supabase sync |
 | Export & Reports | TXT/JSON reports with anonymization (on by default) |
 
 ### Checks
@@ -55,6 +56,41 @@ NetGit captures with `dumpcap` (10, 30 or 60 s, not promiscuous, up to 50 MB) an
 Filters: All Traffic, DNS Errors, DHCP Handshake, ARP/Broadcasts, TCP Retransmissions. Captures are kept
 in `%LOCALAPPDATA%\NetGit\captures` (last ten) and may contain sensitive data. Capture only where
 you are authorized.
+
+## API Connectors
+
+Everything is off until you set it up. Keys and webhook URLs are saved in `%APPDATA%\NetGit\config.json`,
+encrypted with Windows DPAPI (current user). Requests use HTTPS and do not follow redirects.
+
+- **Threat intelligence:** *Check Active Connections* lists public IPs from established TCP connections and
+  the neighbor table, asks for confirmation, then queries [AbuseIPDB](https://www.abuseipdb.com/account/api)
+  and/or [VirusTotal](https://www.virustotal.com/gui/my-apikey) (20 addresses per run). VirusTotal's public
+  API allows 4 lookups a minute and [excludes commercial use](https://docs.virustotal.com/reference/public-vs-premium-api).
+- **Alerts:** a Slack incoming webhook, or a Teams *Workflows* webhook (Office 365 connectors are retired).
+  Can send automatically when a scan has failed checks.
+- **Supabase:** run the setup SQL below (also on the page) once, then save the project URL and the
+  publishable or legacy anon key. Secret and `service_role` keys are refused. The policy is insert-only;
+  anyone holding the public key can still add rows. Supabase plans to retire legacy anon keys in early 2027.
+
+```sql
+create table public.netgit_reports (
+  id          bigint generated always as identity primary key,
+  created_at  timestamptz not null default now(),
+  hostname    text,
+  generated   text,
+  verdict     text,
+  fail_count  integer,
+  warn_count  integer,
+  anonymized  boolean,
+  app_version text,
+  report      jsonb not null check (pg_column_size(report) < 262144)
+);
+alter table public.netgit_reports enable row level security;
+revoke all on public.netgit_reports from anon, authenticated;
+grant insert on public.netgit_reports to anon;
+create policy "netgit insert only" on public.netgit_reports
+  for insert to anon with check (true);
+```
 
 ## Run from source
 
@@ -126,6 +162,7 @@ Both GitHub workflows (**CI** and **Release**) run only when started by hand.
 app.py          desktop application
 build.py        icon generator, PyInstaller and installer build
 installer.iss   Inno Setup wizard
+core/connectors.py        encrypted settings and external integrations
 engine/nmap_tool.py       Nmap detection, execution and parsing
 engine/wireshark_tool.py  packet capture and plain-English analysis
 core/           diagnostics, watch mode, export, anonymizer, report comparison

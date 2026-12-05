@@ -3,11 +3,14 @@
     python -m tests.ui_smoke
 """
 import sys
+import tempfile
 import time
+from pathlib import Path
 
+from core.connectors import ConfigStore
 from engine.nmap_tool import ScanOutcome, parse_xml
 from engine.wireshark_tool import Interface, Tools, analyze_packets
-from tests.fakes import FakeRunner
+from tests.fakes import FakeHttp, FakeProtector, FakeRunner
 from tests.test_nmap import XML
 from ui.main_window import NetGitApp
 
@@ -88,11 +91,70 @@ def check_wireshark_page(app) -> None:
     assert len(view.insight_blocks) == 1
 
 
+def check_connectors_page(app, http) -> None:
+    view = app.views["connectors"]
+    app.show("connectors")
+    assert not http.calls                                  # nothing is sent by default
+    view.toggle_check()
+    assert view.cancel is None                             # no key yet
+    view.entries["abuseipdb_key"].insert(0, "bad key!")
+    view.save_threats()
+    assert not app.store.has("abuseipdb_key")
+    view.entries["abuseipdb_key"].delete(0, "end")
+    view.entries["abuseipdb_key"].insert(0, "k" * 40)
+    view.save_threats()
+    assert app.store.secret("abuseipdb_key") == "k" * 40 and not view.entries["abuseipdb_key"].get()
+    http.bad = {"1.2.3.4"}
+    view.confirm = lambda *a, **k: False
+    view.toggle_check()
+    pump(app, lambda: view.cancel is None)
+    assert not http.calls                                  # declined at the confirmation
+    view.confirm = lambda *a, **k: True
+    view.toggle_check()
+    pump(app, lambda: view.cancel is None and view.result_blocks)
+    assert [b.result.status.value for b in view.result_blocks] == ["FAIL", "PASS"]
+    assert not any("192.168" in url for _, url, _, _ in http.calls)
+
+    view.select("Alerts")
+    view.entries["webhook_url"].insert(0, "https://hooks.slack.com/services/T/B/x")
+    view.save_webhook()
+    view.toggles["alert_auto"].set(True)
+    view._set("alert_auto")
+    view.select("Cloud Sync")
+    view.entries["supabase_url"].insert(0, "https://abc.supabase.co")
+    view.entries["supabase_key"].insert(0, "sb_publishable_abc123")
+    view.save_sync()
+    view.toggles["sync_auto"].set(True)
+    view._set("sync_auto")
+    view.entries["supabase_url"].delete(0, "end")
+    view.entries["supabase_url"].insert(0, "https://other.supabase.co")
+    view.save_sync()                                       # saved key must not follow a new URL
+    assert app.store.setting("supabase_url") == "https://abc.supabase.co"
+
+    http.calls.clear()
+    app.report = None
+    app.start_scan()
+    pump(app, lambda: app.report is not None and len(http.calls) == 2)
+    status = app.views["scan"].status
+    pump(app, lambda: "Alert sent to Slack" in status.cget("text") and "uploaded" in status.cget("text"))
+    http.status["hooks"] = 500
+    view.select("Alerts")
+    view.test_alert()
+    pump(app, lambda: not view.busy)
+    assert "HTTP 500" in view.status["alerts"].cget("text")
+    view.remove("alerts", "webhook_url")
+    view.remove("sync", "supabase_key", url=True)
+    assert not app.store.has("webhook_url") and not app.store.setting("sync_auto")
+
+
 def main() -> int:
     errors = []
     fake = FakeRunner()
     fake.dead_dns, fake.system_dns = {"192.168.10.10", "192.168.10.11"}, False
-    app = NetGitApp(runner=fake)
+    folder = tempfile.TemporaryDirectory()       # never touch the real settings or the network
+    http = FakeHttp()
+    app = NetGitApp(runner=fake, store=ConfigStore(Path(folder.name) / "config.json", FakeProtector()),
+                    http=http)
     app.report_callback_exception = lambda *exc: errors.append(exc)
     pump(app, lambda: app.info_ready)
     app.show("scan")
@@ -121,7 +183,7 @@ def main() -> int:
         pump(app, lambda: not feed.pending)
     scroll_benchmark(app, feed)
 
-    for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "export", "scan"):
+    for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "connectors", "export", "scan"):
         app.show(name)
         app.update()
     app.show("watch")
@@ -143,6 +205,7 @@ def main() -> int:
 
     check_nmap_page(app)
     check_wireshark_page(app)
+    check_connectors_page(app, http)
 
     scan.smb.insert(0, "bad;host")
     app.start_scan()

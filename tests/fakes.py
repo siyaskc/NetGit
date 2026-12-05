@@ -1,5 +1,6 @@
 """A fake Windows machine for testing the engine without touching a network."""
 import copy
+import json
 
 from core.runner import CmdResult, Runner
 
@@ -65,6 +66,11 @@ class FakeRunner(Runner):
         return CmdResult(1, "")
 
     def ps_json(self, script, timeout=30):
+        if "Get-NetTCPConnection" in script:
+            return {"connections": [{"remote": "93.184.216.34", "port": 443, "process": "chrome"},
+                                    {"remote": "1.2.3.4", "port": 4444, "process": "updater"},
+                                    {"remote": "192.168.10.10", "port": 445, "process": "System"}],
+                    "neighbors": ["192.168.10.1"]}
         if "LastBootUpTime" in script:
             return self.reboot
         if "Get-NetAdapter -ErrorAction" in script:
@@ -96,3 +102,36 @@ class FakeRunner(Runner):
 
     def read_text(self, path):
         return self.hosts_text
+
+
+class FakeProtector:
+    """Stands in for DPAPI: reversible, and never stores the plain text."""
+    available = True
+
+    def protect(self, data):
+        return bytes(b ^ 0x5A for b in data[::-1])
+
+    def unprotect(self, data):
+        return bytes(b ^ 0x5A for b in data)[::-1]
+
+
+class FakeHttp:
+    def __init__(self):
+        self.calls: list = []
+        self.bad: set = set()
+        self.status: dict = {}        # substring of the URL -> HTTP status
+
+    def request(self, method, url, headers, body=None, timeout=15):
+        self.calls.append((method, url, headers, body))
+        for part, code in self.status.items():
+            if part in url:
+                return code, b"{}"
+        bad = any(url.endswith(ip) for ip in self.bad)
+        if "abuseipdb" in url:
+            return 200, json.dumps({"data": {"abuseConfidenceScore": 97 if bad else 0,
+                                             "totalReports": 41 if bad else 0, "isp": "Example ISP",
+                                             "countryCode": "NL"}}).encode()
+        if "virustotal" in url:
+            stats = {"malicious": 9 if bad else 0, "suspicious": 0, "harmless": 60, "undetected": 25}
+            return 200, json.dumps({"data": {"attributes": {"last_analysis_stats": stats}}}).encode()
+        return (201 if "supabase" in url else 200), b""

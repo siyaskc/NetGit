@@ -115,6 +115,11 @@ class ScanView(View):
             self._target = 1.0
             self._animate()
 
+    def note(self, message: str, failed: bool = False):
+        """Appends the outcome of an automatic action to the status line."""
+        text = f"{self.status.cget('text')}  \u00b7  {message}"
+        self.status.configure(text=text, **({"text_color": t.FAIL[1]} if failed else {}))
+
     def on_report(self):
         self._expanded = {r.check_id for r in self.app.report.results if r.status.value == "FAIL"}
         self.result_blocks = []

@@ -19,7 +19,7 @@ def self_test(timeout: float = 150) -> int:
     """
     try:
         from ui.main_window import NetGitApp
-        app = NetGitApp()
+        app = NetGitApp(automation=False)      # a test run must never post alerts
         errors: list = []
         app.report_callback_exception = lambda *exc: errors.append(exc)
         app.show("scan")
@@ -30,7 +30,7 @@ def self_test(timeout: float = 150) -> int:
             time.sleep(0.02)
         report = app.report
         if report is not None:
-            for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "export"):
+            for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "connectors", "export"):
                 app.show(name)
                 app.update()
         app.close()

@@ -8,12 +8,14 @@ import threading
 
 import customtkinter as ctk
 
+from core.connectors import ConfigStore, Http
 from core.runner import IS_WINDOWS, Runner
 from core.scanner import Scanner
 from core.snapshot import Snapshot
 from engine import analyze
 
 from . import theme as t
+from .connectors_view import ConnectorsView
 from .nmap_view import NmapView
 from .shell import Header, Sidebar
 from .views.compare import CompareView
@@ -25,7 +27,7 @@ from .wireshark_view import WiresharkView
 
 VIEWS = {"dashboard": DashboardView, "scan": ScanView, "watch": WatchView,
          "compare": CompareView, "nmap": NmapView, "wireshark": WiresharkView,
-         "export": ExportView}
+         "connectors": ConnectorsView, "export": ExportView}
 
 
 def resource_path(*parts: str) -> str:
@@ -45,7 +47,8 @@ def is_elevated() -> bool | None:
 
 
 class NetGitApp(ctk.CTk):
-    def __init__(self, runner: Runner | None = None):
+    def __init__(self, runner: Runner | None = None, store: ConfigStore | None = None,
+                 http: Http | None = None, automation: bool = True):
         t.apply()
         super().__init__(fg_color=t.BG)
         self.title("NetGit — Network Diagnostic & AI Troubleshooting Advisor")
@@ -61,6 +64,9 @@ class NetGitApp(ctk.CTk):
 
         self.runner = runner or Runner()
         self.scanner = Scanner(self.runner)
+        self.store = store or ConfigStore()
+        self.http = http or Http()
+        self.automation = automation          # False: never send automatic alerts or uploads
         self.report = None
         self.analysis = None
         self.gateway = ""
@@ -175,8 +181,10 @@ class NetGitApp(ctk.CTk):
         self.views["scan"].scan_finished(
             f"{state} in {report.duration_s} s  ·  {counts['PASS']} pass, {counts['WARN']} warn, "
             f"{counts['FAIL']} fail, {counts['SKIP']} skipped")
-        for name in ("scan", "dashboard", "export"):
+        for name in ("scan", "dashboard", "export", "connectors"):
             self.views[name].on_report()
+        if self.automation:
+            self.views["connectors"].scan_completed(report, analysis)
 
     def _on_error(self, message):
         self._scan_ended()
@@ -188,6 +196,9 @@ class NetGitApp(ctk.CTk):
     def _on_capture(self, job, kind, value):
         self.views["wireshark"].event(job, kind, value)
 
+    def _on_connector(self, section, kind, value):
+        self.views["connectors"].event(section, kind, value)
+
     def _on_watch(self, monitor, data):
         self.views["watch"].sample(monitor, data)
 
@@ -197,4 +208,5 @@ class NetGitApp(ctk.CTk):
         self.views["watch"].stop()
         self.views["nmap"].shutdown()
         self.views["wireshark"].shutdown()
+        self.views["connectors"].shutdown()
         self.destroy()
