@@ -30,7 +30,7 @@ downloads or installs anything. Clear **Check at startup** in the sidebar to tur
 | Nmap Scanner | Host discovery, service versions, OS and vulnerability scripts; results table and CSV |
 | Wireshark / TShark | Timed capture with quick filters, plain-English findings, open or save the .pcap |
 | API Connectors | AbuseIPDB/VirusTotal checks, Slack/Teams alerts, optional Supabase sync |
-| Export & Reports | TXT/JSON reports with anonymization (on by default) |
+| Export & Reports | Executive PDF and printable HTML reports, TXT and JSON, anonymized by default |
 
 ### Checks
 
@@ -97,6 +97,18 @@ grant insert on public.netgit_reports to anon;
 create policy "netgit insert only" on public.netgit_reports
   for insert to anon with check (true);
 ```
+
+## Built-in security engines (arriving in v3.0)
+
+These need no external tools. They are in the code and tested; the scan page controls that run them
+come with v3.0.
+
+- `engine/builtin_scanner.py`: ARP discovery (Windows `SendARP`) and a threaded TCP sweep of ports
+  21, 22, 23, 25, 53, 80, 135, 139, 443, 445, 3389 and 8080. Private address ranges only.
+- `engine/tls_audit.py`: expired, self-signed, mismatched and untrusted certificates, and signs of
+  firewall or antivirus SSL inspection.
+- `engine/http_dns_audit.py`: DNS answer tampering, NXDOMAIN hijacking, transparent DNS redirection,
+  plain-HTTP rewriting, and security headers of websites you name.
 
 ## Run from source
 
@@ -170,6 +182,7 @@ Both GitHub workflows (**CI** and **Release**) run only when started by hand.
 app.py          desktop application
 build.py        icon generator, PyInstaller and installer build
 installer.iss   Inno Setup wizard
+core/report_exporter.py   PDF and HTML executive reports
 core/updater.py           new-release check
 core/connectors.py        encrypted settings and external integrations
 engine/nmap_tool.py       Nmap detection, execution and parsing

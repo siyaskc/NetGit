@@ -4,11 +4,12 @@ import tempfile
 from pathlib import Path
 
 from core import connectors as c
+from core import report_exporter
 from core.export import build_payload, render_text
 from core.runner import Runner
 from core.scanner import Scanner
 from core.updater import check_for_update
-from engine import analyze
+from engine import analyze, builtin_scanner, http_dns_audit, tls_audit
 
 
 def check_connectors() -> list[str]:
@@ -41,6 +42,44 @@ def check_connectors() -> list[str]:
     return errors
 
 
+def check_security(report) -> list[str]:
+    """The built-in engines on real Windows: SendARP, the certificate store and live DNS."""
+    errors = []
+    snapshot = report.snapshot
+    try:
+        target = builtin_scanner.default_target(snapshot.local_ip, snapshot.local_subnet)
+        gateway = snapshot.gateway
+        mac = builtin_scanner.arp_lookup(gateway) if gateway else ""
+        print(f"SendARP gateway: {'answered' if mac else 'no answer'}")
+        addresses = [a for a in (gateway, snapshot.local_ip) if a]
+        outcome = builtin_scanner.Sweep(addresses, target).run()
+        for result in builtin_scanner.sweep_results(outcome):
+            print(f"[{result.status.value}] {result.title}: {result.summary}")
+        if not outcome.hosts:
+            errors.append("sweep found neither the gateway nor this machine")
+    except Exception as exc:
+        errors.append(f"sweep: {exc!r}")
+    try:
+        # live network results are printed, not asserted: they depend on the runner's network
+        for result in tls_audit.audit():
+            print(f"[{result.status.value}] {result.title}: {result.summary}")
+        for result in http_dns_audit.audit(snapshot.dns_servers, ["github.com"]):
+            print(f"[{result.status.value}] {result.title}: {result.summary}")
+    except Exception as exc:
+        errors.append(f"audits: {exc!r}")
+    return errors
+
+
+def check_pdf(report, analysis) -> list[str]:
+    try:
+        data = report_exporter.render_pdf(build_payload(report, analysis, anonymize=True))
+        fonts = report_exporter.pdf_fonts()
+        print(f"PDF: {len(data)} bytes, fonts {fonts}")
+        return [] if data.startswith(b"%PDF") and fonts[0] == "NetGit-Regular" else ["PDF or Segoe UI missing"]
+    except Exception as exc:
+        return [f"pdf: {exc!r}"]
+
+
 def main() -> int:
     report = Scanner().scan()
     analysis = analyze(report.results)
@@ -51,6 +90,8 @@ def main() -> int:
     errors += [f"{r.check_id}: {r.summary}" for r in report.results
                if r.summary.startswith("Check could not complete")]
     errors += check_connectors()
+    errors += check_security(report)
+    errors += check_pdf(report, analysis)
     for error in errors:
         print("SMOKE ERROR:", error)
     print(f"{len(report.results)} checks, {len(errors)} collector error(s)")

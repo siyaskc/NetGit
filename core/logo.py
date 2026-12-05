@@ -1,6 +1,6 @@
 """The NetGit mark: three connected network nodes on a blue badge.
 
-Drawn with Pillow only, so build.py (icon) and the sidebar share one design.
+Drawn with Pillow only, so the icon, sidebar and exported reports share one design.
 """
 from __future__ import annotations
 

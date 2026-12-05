@@ -66,7 +66,7 @@ class Anonymizer:
             value = re.sub(pattern, lambda m, k=kind: self._alias(k, m.group(0)), value,
                            flags=re.IGNORECASE)
         value = _UNC_URL.sub(lambda m: m.group(0) if _IPV4.fullmatch(m.group(0)) or m.group(0).startswith("<")
-                             else self._alias("SERVER", m.group(0)), value)
+                             or m.group(0).lower() in PUBLIC_NAMES else self._alias("SERVER", m.group(0)), value)
         value = _MAC.sub(lambda m: self._alias("MAC", m.group(0).replace(":", "-")), value)
         value = _IPV6.sub(self._ipv6, value)
         return _IPV4.sub(self._ipv4, value)
@@ -107,6 +107,9 @@ def collect_secrets(report) -> dict[str, str]:
             add(name, "NETWORK")
     for item in report.results:
         facts = item.facts
+        # engines list names that only they can recognise as private: {value: category}
+        for value, kind in (facts.get("sensitive") or {}).items():
+            add(value, kind)
         add(facts.get("ssid"), "SSID")
         if item.check_id == "hosts":
             for entry in facts.get("entries", []):

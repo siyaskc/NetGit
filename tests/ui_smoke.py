@@ -168,6 +168,21 @@ def check_updates(app, http) -> None:
     assert app.store.setting("update_check") is False
 
 
+def check_export_files(app, export) -> None:
+    from ui.views import export as page
+    real = page.filedialog.asksaveasfilename
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            for button, name in zip(export.save_buttons, ("a.pdf", "b.html", "c.txt", "d.json")):
+                page.filedialog.asksaveasfilename = lambda name=name, **k: str(Path(folder) / name)
+                button.invoke()
+                app.update()
+                assert (Path(folder) / name).stat().st_size > 500, export.message.cget("text")
+                assert "Saved anonymized" in export.message.cget("text")
+    finally:
+        page.filedialog.asksaveasfilename = real
+
+
 def main() -> int:
     errors = []
     fake = FakeRunner()
@@ -221,7 +236,8 @@ def main() -> int:
     compare.compare()
     export = app.views["export"]
     export.refresh()
-    assert "192.168.10." not in export.content
+    assert export.anonymize.get() and "192.168.10." not in export.content      # on by default
+    check_export_files(app, export)
     export.anonymize.set(False)
     export.refresh()
     assert "192.168.10." in export.content

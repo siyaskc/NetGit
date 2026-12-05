@@ -1,4 +1,4 @@
-"""Save scan reports as .txt or .json, optionally anonymized."""
+"""Save scan reports as .pdf, .html, .txt or .json, optionally anonymized."""
 from __future__ import annotations
 
 import json
@@ -68,10 +68,18 @@ def default_filename(extension: str) -> str:
 
 
 def save_report(path, report, analysis=None, anonymize: bool = False) -> Path:
-    """Format follows the file extension: .json, otherwise text."""
+    """Format follows the file extension: .pdf, .html, .json, otherwise text."""
     path = Path(path)
     payload = build_payload(report, analysis, anonymize)
-    if path.suffix.lower() == ".json":
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        from .report_exporter import render_pdf      # reportlab is only needed for PDF
+        path.write_bytes(render_pdf(payload))
+        return path
+    if suffix in (".html", ".htm"):
+        from .report_exporter import render_html
+        content = render_html(payload)
+    elif suffix == ".json":
         content = json.dumps(payload, indent=2, ensure_ascii=False)
     else:
         content = render_text(payload)
