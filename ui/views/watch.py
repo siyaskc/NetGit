@@ -95,6 +95,10 @@ class WatchView(View):
         self.panels_frame = ctk.CTkFrame(body, fg_color="transparent")
         self.panels_frame.grid(row=0, column=0, sticky="ew", padx=12)
         self.panels_frame.grid_columnconfigure(0, weight=1)
+        idle = Card(self.panels_frame)
+        idle.grid(row=0, column=0, sticky="ew", pady=5)
+        ctk.CTkLabel(idle, text="Press Start Watching to see live latency, loss and jitter for each target.",
+                     font=t.font(12), text_color=t.MUTED).pack(padx=16, pady=28)
         log_card = Card(body)
         log_card.grid(row=1, column=0, sticky="ew", padx=12, pady=10)
         ctk.CTkLabel(log_card, text="Drop and recovery log", font=t.font(13, True), text_color=t.TEXT).pack(

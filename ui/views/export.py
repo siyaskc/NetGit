@@ -8,7 +8,7 @@ import customtkinter as ctk
 from core.export import build_payload, default_filename, render_text, save_report
 
 from .. import theme as t
-from ..widgets import Card, WrapLabel, primary_button, secondary_button, set_text, textbox
+from ..widgets import Card, Segmented, WrapLabel, primary_button, secondary_button, set_text, textbox
 from .base import View
 
 
@@ -27,10 +27,7 @@ class ExportView(View):
                       fg_color=t.BORDER_STRONG, button_color=t.ACCENT, button_hover_color=t.ACCENT_HOVER,
                       text_color=t.TEXT, font=t.font(13)).grid(row=0, column=0, columnspan=2, sticky="w",
                                                               padx=16, pady=(14, 8))
-        self.format = ctk.CTkSegmentedButton(
-            panel, values=["TXT", "JSON"], command=lambda _: self.refresh(), font=t.font(12, True),
-            fg_color=t.SUBTLE, selected_color=t.ACCENT_BORDER, selected_hover_color=t.ACCENT_BORDER,
-            unselected_color=t.SUBTLE, unselected_hover_color=t.BORDER, text_color=t.TEXT)
+        self.format = Segmented(panel, ["TXT", "JSON"], command=lambda _: self.refresh(), width=64)
         self.format.set("TXT")
         self.format.grid(row=1, column=0, sticky="w", padx=16, pady=(0, 12))
         buttons = ctk.CTkFrame(panel, fg_color="transparent")

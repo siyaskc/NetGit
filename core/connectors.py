@@ -29,7 +29,7 @@ from .snapshot import as_list
 
 SECRETS = ("abuseipdb_key", "virustotal_key", "webhook_url", "supabase_key")
 DEFAULTS = {"supabase_url": "", "alert_auto": False, "alert_anonymize": False,
-            "sync_auto": False, "sync_anonymize": True}
+            "sync_auto": False, "sync_anonymize": True, "update_check": True}
 MAX_LOOKUPS = 20
 SUPABASE_TABLE = "netgit_reports"
 LAYER = "Threat intelligence"

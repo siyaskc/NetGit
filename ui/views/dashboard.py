@@ -19,7 +19,7 @@ class DashboardView(View):
         hero.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(hero, text="AI Network Troubleshooting Assistant", font=t.font(15, True),
                      text_color=t.TEXT, height=22).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 0))
-        WrapLabel(hero, "Checks cable to cloud: adapter, IP, gateway, firewall, services, DNS, proxy and VPN. "
+        WrapLabel(hero, "Checks cable to cloud: adapter, IP, gateway, firewall, services, uptime, DNS, proxy and VPN. "
                         "Diagnostics only read and test; they never change your settings.",
                   size=12, color=t.TEXT_2).grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 14))
         actions = ctk.CTkFrame(hero, fg_color="transparent")

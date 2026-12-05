@@ -8,16 +8,19 @@ import threading
 
 import customtkinter as ctk
 
-from core.connectors import ConfigStore, Http
+from core.connectors import ConfigStore, ConnectorError, Http
 from core.runner import IS_WINDOWS, Runner
 from core.scanner import Scanner
 from core.snapshot import Snapshot
+from core.updater import check_for_update
 from engine import analyze
+from engine.external import open_unelevated
 
 from . import theme as t
 from .connectors_view import ConnectorsView
 from .nmap_view import NmapView
-from .shell import Header, Sidebar
+from .shell import CHECK_LABEL, Header, Sidebar
+from .update_banner import UpdateBanner
 from .views.compare import CompareView
 from .views.dashboard import DashboardView
 from .views.export import ExportView
@@ -78,15 +81,18 @@ class NetGitApp(ctk.CTk):
         self._closing = False
 
         self.grid_columnconfigure(2, weight=1)
-        self.grid_rowconfigure(2, weight=1)
-        self.sidebar = Sidebar(self, self.show)
-        self.sidebar.grid(row=0, column=0, rowspan=3, sticky="nsw")
-        ctk.CTkFrame(self, width=1, fg_color=t.BORDER, corner_radius=0).grid(row=0, column=1, rowspan=3, sticky="ns")
+        self.grid_rowconfigure(3, weight=1)
+        self._checking = False
+        self.sidebar = Sidebar(self, self.show, lambda: self.check_updates(manual=True), self._set_update_check,
+                               self.store.setting("update_check"))
+        self.sidebar.grid(row=0, column=0, rowspan=4, sticky="nsw")
+        ctk.CTkFrame(self, width=1, fg_color=t.BORDER, corner_radius=0).grid(row=0, column=1, rowspan=4, sticky="ns")
         self.header = Header(self, self.refresh_info, is_elevated())
         self.header.grid(row=0, column=2, sticky="ew")
         ctk.CTkFrame(self, height=1, fg_color=t.BORDER, corner_radius=0).grid(row=1, column=2, sticky="ew")
         container = ctk.CTkFrame(self, fg_color=t.BG, corner_radius=0)
-        container.grid(row=2, column=2, sticky="nsew")
+        container.grid(row=3, column=2, sticky="nsew")
+        self.banner = UpdateBanner(self, self.open_release, lambda: self.banner.grid_remove())
         container.grid_columnconfigure(0, weight=1)
         container.grid_rowconfigure(0, weight=1)
         self.views = {key: cls(container, self) for key, cls in VIEWS.items()}
@@ -97,6 +103,45 @@ class NetGitApp(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(60, self._drain)
         self.refresh_info()
+        if self.automation and self.store.setting("update_check"):
+            self.after(1500, self.check_updates)      # let the window settle first
+
+    # -- updates
+    def check_updates(self, manual: bool = False):
+        if manual:
+            self.sidebar.update_button.configure(text="Checking\u2026", state="disabled")
+        if self._checking:
+            return          # the running check will report the outcome
+        self._checking = True
+
+        def work():
+            try:
+                self.post("update", manual, check_for_update(self.http), "")
+            except ConnectorError as exc:
+                self.post("update", manual, None, str(exc))
+            except Exception as exc:  # an update check must never disturb the app
+                self.post("update", manual, None, type(exc).__name__)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update(self, manual, update, error):
+        self._checking = False
+        if update:
+            self.banner.show_update(update)
+            self.banner.grid(row=2, column=2, sticky="ew", padx=24, pady=(12, 0))
+        if str(self.sidebar.update_button.cget("state")) == "disabled" or manual:
+            text = "Update available" if update else "Check failed. Retry" if error else "You're up to date"
+            self.sidebar.update_button.configure(text=text, state="normal")
+            self.after(6000, lambda: self.sidebar.update_button.configure(text=CHECK_LABEL))
+
+    def open_release(self, update):
+        if update:
+            open_unelevated(update.url)
+
+    def _set_update_check(self, enabled: bool):
+        try:
+            self.store.update(settings={"update_check": enabled})
+        except ConnectorError:
+            self.sidebar.auto_updates.set(self.store.setting("update_check"))
 
     def show(self, key: str):
         self.current = key

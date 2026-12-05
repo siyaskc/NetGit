@@ -51,6 +51,7 @@ def check_nmap_page(app) -> None:
     view.detect()
     app.update()
     assert view.guide.winfo_ismapped() and view.start_button.cget("state") == "disabled"
+    assert not view.results.winfo_ismapped()
     view.finder = lambda: "nmap-not-real"
     view.detect()
     view.target.delete(0, "end")
@@ -94,7 +95,8 @@ def check_wireshark_page(app) -> None:
 def check_connectors_page(app, http) -> None:
     view = app.views["connectors"]
     app.show("connectors")
-    assert not http.calls                                  # nothing is sent by default
+    assert all("api.github.com" in url for _, url, _, _ in http.calls)   # no connector sends by default
+    http.calls.clear()
     view.toggle_check()
     assert view.cancel is None                             # no key yet
     view.entries["abuseipdb_key"].insert(0, "bad key!")
@@ -147,6 +149,25 @@ def check_connectors_page(app, http) -> None:
     assert not app.store.has("webhook_url") and not app.store.setting("sync_auto")
 
 
+def check_updates(app, http) -> None:
+    button = app.sidebar.update_button
+    pump(app, lambda: not app._checking)
+    app.check_updates(manual=True)
+    pump(app, lambda: button.cget("text") == "You're up to date")
+    assert not app.banner.winfo_ismapped()
+    http.release = {"tag_name": "v99.0.0"}
+    app.check_updates(manual=True)
+    pump(app, lambda: app.banner.winfo_ismapped())
+    assert "99.0.0" in app.banner.message.cget("text")
+    app.banner.grid_remove()
+    http.status["api.github.com"] = 500
+    app.check_updates(manual=True)
+    pump(app, lambda: button.cget("text") == "Check failed. Retry")
+    app.sidebar.auto_updates.set(False)
+    app._set_update_check(False)
+    assert app.store.setting("update_check") is False
+
+
 def main() -> int:
     errors = []
     fake = FakeRunner()
@@ -157,6 +178,8 @@ def main() -> int:
                     http=http)
     app.report_callback_exception = lambda *exc: errors.append(exc)
     pump(app, lambda: app.info_ready)
+    # let the delayed startup update check finish, so later request counts are exact
+    pump(app, lambda: http.calls and not app._checking)
     app.show("scan")
     app.start_scan()
     pump(app, lambda: app.report is not None)
@@ -206,6 +229,7 @@ def main() -> int:
     check_nmap_page(app)
     check_wireshark_page(app)
     check_connectors_page(app, http)
+    check_updates(app, http)
 
     scan.smb.insert(0, "bad;host")
     app.start_scan()

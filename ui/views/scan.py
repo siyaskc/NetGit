@@ -7,7 +7,7 @@ from core.netutil import is_valid_target
 
 from .. import theme as t
 from ..blocks import BannerBlock, NoticeBlock, ResultBlock, SectionBlock
-from ..widgets import Card, entry, primary_button, secondary_button
+from ..widgets import Card, Progress, Segmented, entry, primary_button, secondary_button
 from .base import View
 
 FILTERS = {"All": None, "Issues": ("FAIL", "WARN"), "Passed": ("PASS",), "Other": ("INFO", "SKIP")}
@@ -30,23 +30,15 @@ class ScanView(View):
         self.smb.grid(row=0, column=2, padx=4, pady=(12, 10))
         self.rdp = entry(panel, "RDP host (TCP 3389), optional", 220)
         self.rdp.grid(row=0, column=3, padx=4, pady=(12, 10))
-        self.progress = ctk.CTkProgressBar(panel, height=6, corner_radius=3, fg_color=t.SUBTLE,
-                                           progress_color=t.ACCENT)
+        self.progress = Progress(panel)
         self.progress.grid(row=1, column=0, columnspan=5, sticky="ew", padx=14)
-        self.progress.set(0)
         self.status = ctk.CTkLabel(panel, text="Ready.", font=t.font(11), text_color=t.MUTED, anchor="w",
                                    height=18)
         self.status.grid(row=2, column=0, columnspan=5, sticky="w", padx=14, pady=(4, 8))
 
-        self.filter = ctk.CTkSegmentedButton(
-            self, values=list(FILTERS), command=lambda _: self._render(), font=t.font(11, True),
-            fg_color=t.SUBTLE, selected_color=t.ACCENT, selected_hover_color=t.ACCENT_HOVER,
-            unselected_color=t.SUBTLE, unselected_hover_color=t.BORDER, text_color=t.TEXT, height=30)
-        for button in self.filter._buttons_dict.values():
-            button.configure(width=80)
+        self.filter = Segmented(self, FILTERS, command=lambda _: self._render(), width=80)
         self.filter.set("All")
         self.filter.grid(row=2, column=0, sticky="w", padx=24, pady=(0, 6))
-        self._style_filter()
 
         self.list = self.feed(3)
         self.result_blocks: list[ResultBlock] = []
@@ -54,11 +46,6 @@ class ScanView(View):
         self._target = 0.0
         self._animating = False
         self._placeholder("Press Run Scan to start. Results appear here as expandable cards.")
-
-    def _style_filter(self):
-        selected = self.filter.get()
-        for name, button in self.filter._buttons_dict.items():
-            button.configure(text_color=t.SURFACE if name == selected else t.TEXT)
 
     def _placeholder(self, text):
         self.result_blocks = []
@@ -126,7 +113,6 @@ class ScanView(View):
         self._render()
 
     def _render(self):
-        self._style_filter()
         report = self.app.report
         if not report:
             return

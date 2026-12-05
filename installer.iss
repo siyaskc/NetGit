@@ -2,10 +2,10 @@
 ; Build with:  python build.py --installer
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "2.0.0"
 #endif
 #ifndef ShortVersion
-  #define ShortVersion "1.0"
+  #define ShortVersion "2.0"
 #endif
 #define AppName "NetGit"
 #define AppExe "netgit.exe"

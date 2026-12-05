@@ -7,6 +7,7 @@ from core import connectors as c
 from core.export import build_payload, render_text
 from core.runner import Runner
 from core.scanner import Scanner
+from core.updater import check_for_update
 from engine import analyze
 
 
@@ -33,6 +34,10 @@ def check_connectors() -> list[str]:
             print(f"{name}: unexpected success")
         except c.ConnectorError as exc:
             print(f"{name} live probe with a dummy key: {exc}")
+    try:
+        print(f"update check (live): {check_for_update(c.Http()) or 'no newer release'}")
+    except c.ConnectorError as exc:
+        print(f"update check (live) could not tell: {exc}")
     return errors
 
 
