@@ -1,6 +1,6 @@
 NetGit - Windows Network Diagnostic & AI Troubleshooting Advisor
 END USER LICENSE AGREEMENT AND PRIVACY POLICY
-Version 1.2
+Version 1.3
 
 Copyright (c) 2026 Siyas (siyaskc). All rights reserved.
 
@@ -54,6 +54,13 @@ PART A - LICENSE AGREEMENT
    without authorisation may be unlawful. You are solely responsible for your
    captures and for how you store and share them.
 
+5C. OPTIONAL INTEGRATIONS
+   The API Connectors page can send data to AbuseIPDB, VirusTotal, a Slack,
+   Microsoft Teams or other webhook, and your own Supabase project. You supply
+   the accounts and keys and must follow each provider's terms. In particular,
+   VirusTotal does not permit its free public API in commercial products,
+   services or business workflows that do not contribute new files.
+
 6. ANALYSIS IS ADVISORY
    The "NetGit AI Engine" is an automated rule-based reasoning system that
    runs on your computer. Its conclusions and recommendations can be wrong or
@@ -81,9 +88,10 @@ PART B - PRIVACY POLICY
 ------------------------------------------------------------------------------
 
 1. NO TELEMETRY
-   The Software has no accounts, advertising, analytics or telemetry. It does
-   not upload your diagnostic results to the author or to any cloud AI service.
-   Analysis is performed locally.
+   The Software has no accounts of its own, advertising, analytics or
+   telemetry. It does not upload your diagnostic results to the author or to
+   any cloud AI service. Analysis is performed locally. Results leave your
+   computer only through the optional integrations you set up (section 3A).
 
 2. INFORMATION READ FROM YOUR COMPUTER
    Computer name, user name, Windows version, domain membership; network
@@ -107,6 +115,20 @@ PART B - PRIVACY POLICY
    Some vulnerability scripts may also contact third-party services.
    The operators of those services can see your public IP address, as with any
    network connection. Their own privacy policies apply.
+
+3A. OPTIONAL INTEGRATIONS (OFF UNTIL YOU SET THEM UP)
+     - AbuseIPDB / VirusTotal: when you start a check and confirm it, up to 20
+       public IP addresses from active connections and the neighbor table are
+       sent. Private addresses and process names are not sent.
+     - Webhook alerts: a scan summary with failed checks and next steps is
+       posted when you press send, or automatically if you enable it.
+     - Supabase sync: the full report is uploaded when you press send, or
+       automatically if you enable it. Anonymisation is on by default for
+       uploads and off by default for alerts.
+     Keys and webhook addresses are stored in %APPDATA%\NetGit\config.json,
+     encrypted with Windows DPAPI for your Windows account. Programs running
+     under that account can still decrypt them. Uninstalling does not remove
+     this file; use the Remove buttons or delete it.
 
 4. STORAGE
    Results stay in memory unless you export a report. Exported reports are

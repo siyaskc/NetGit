@@ -12,7 +12,8 @@ from .widgets import Badge, secondary_button
 NAV = [
     ("DIAGNOSTICS", [("dashboard", "\u25A6", "Dashboard"), ("scan", "\u25CE", "Full 360\u00b0 Scan"),
                      ("watch", "\u223F", "Watch Mode"), ("compare", "\u21C4", "Compare PCs")]),
-    ("TOOLS", [("nmap", "\u2316", "Nmap Scanner"), ("wireshark", "\u224B", "Wireshark / TShark")]),
+    ("TOOLS", [("nmap", "\u2316", "Nmap Scanner"), ("wireshark", "\u224B", "Wireshark / TShark"),
+               ("connectors", "\u2301", "API Connectors")]),
     ("REPORTS", [("export", "\u2913", "Export & Reports")]),
 ]
 
