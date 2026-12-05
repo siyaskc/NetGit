@@ -5,13 +5,19 @@ NetGit is read-only: it never changes system settings. Fix commands are shown fo
 
 ## Install
 
-1. Download `NetGit-Setup-v1.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
+1. Download `NetGit-Setup-v2.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
    (available after the Release workflow has run once, see below).
 2. Run it, read the License Agreement and Privacy Policy, and choose **I accept the agreement**.
 3. Start NetGit from the Start Menu or Desktop shortcut and approve the Windows administrator (UAC) prompt.
 
 Requires 64-bit Windows 10 or 11. The executables are not code-signed, so SmartScreen or antivirus
 software may warn about them. Uninstall from Settings > Apps.
+Installing 2.0 over 1.0 upgrades it in place.
+
+## Updates
+
+At startup NetGit asks GitHub whether a newer release exists and shows a banner with a link to it. It never
+downloads or installs anything. Clear **Check at startup** in the sidebar to turn this off.
 
 ## Features
 
@@ -135,7 +141,7 @@ Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer, then:
 ```powershell
 pip install -r requirements.txt
 python build.py              # dist\netgit.exe
-python build.py --installer  # also Output\NetGit-Setup-v1.0.exe
+python build.py --installer  # also Output\NetGit-Setup-v2.0.exe
 python build.py --icon-only  # assets\netgit.ico
 ```
 
@@ -144,7 +150,9 @@ Inno Setup's authors ask commercial users to buy a license; see their site befor
 ### Releasing a new version
 
 Change `__version__` in `core/__init__.py` and the `AppVersion` / `ShortVersion` defaults in
-`installer.iss`. Never change the installer's `AppId`.
+`installer.iss`, then run the Release workflow with publishing ticked. It creates the release tag
+`v<version>`, which is what the in-app update checker compares against, and refuses to overwrite an
+existing one. Never change the installer's `AppId`.
 
 ## Tests
 
@@ -162,6 +170,7 @@ Both GitHub workflows (**CI** and **Release**) run only when started by hand.
 app.py          desktop application
 build.py        icon generator, PyInstaller and installer build
 installer.iss   Inno Setup wizard
+core/updater.py           new-release check
 core/connectors.py        encrypted settings and external integrations
 engine/nmap_tool.py       Nmap detection, execution and parsing
 engine/wireshark_tool.py  packet capture and plain-English analysis

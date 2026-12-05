@@ -1,6 +1,6 @@
 NetGit - Windows Network Diagnostic & AI Troubleshooting Advisor
 END USER LICENSE AGREEMENT AND PRIVACY POLICY
-Version 1.3
+Version 2.0
 
 Copyright (c) 2026 Siyas (siyaskc). All rights reserved.
 
@@ -115,6 +115,11 @@ PART B - PRIVACY POLICY
    Some vulnerability scripts may also contact third-party services.
    The operators of those services can see your public IP address, as with any
    network connection. Their own privacy policies apply.
+
+   When it starts, the Software also asks api.github.com whether a newer
+   release exists. Only the request itself is sent (your public IP address and
+   the NetGit version). It never downloads or installs anything. To turn this
+   off, clear "Check at startup" in the sidebar.
 
 3A. OPTIONAL INTEGRATIONS (OFF UNTIL YOU SET THEM UP)
      - AbuseIPDB / VirusTotal: when you start a check and confirm it, up to 20

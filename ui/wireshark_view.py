@@ -14,7 +14,7 @@ from engine.external import open_unelevated
 from . import theme as t
 from .blocks import NoticeBlock, ResultBlock, SectionBlock
 from .views.base import View
-from .widgets import Card, WrapLabel, option_menu, primary_button, secondary_button
+from .widgets import Card, Progress, WrapLabel, option_menu, primary_button, secondary_button
 
 
 class WiresharkView(View):
@@ -67,10 +67,8 @@ class WiresharkView(View):
                                                               padx=14, pady=2)
         self.description = WrapLabel(form, "", size=11, color=t.MUTED)
         self.description.grid(row=2, column=0, columnspan=5, sticky="ew", padx=14)
-        self.progress = ctk.CTkProgressBar(form, height=6, corner_radius=3, fg_color=t.SUBTLE,
-                                           progress_color=t.ACCENT)
+        self.progress = Progress(form)
         self.progress.grid(row=3, column=0, columnspan=5, sticky="ew", padx=14, pady=(4, 0))
-        self.progress.set(0)
         self.status = WrapLabel(form, "Ready.", size=11, color=t.MUTED)
         self.status.grid(row=4, column=0, columnspan=5, sticky="ew", padx=14, pady=(2, 8))
 
@@ -126,6 +124,7 @@ class WiresharkView(View):
     def detect(self):
         self.tools = self.finder()
         self.interfaces = {}
+        self._listing = False          # a listing for the previous tools is now irrelevant
         if self.tools:
             self.guide.grid_remove()
             self._say(f"TShark found: {self.tools.tshark}")
@@ -149,9 +148,9 @@ class WiresharkView(View):
 
         def work():  # tshark -D can take several seconds
             try:
-                self.app.post("capture", None, "interfaces", self.lister(tools))
+                self.app.post("capture", tools, "interfaces", self.lister(tools))
             except RuntimeError as exc:
-                self.app.post("capture", None, "interface_error", str(exc))
+                self.app.post("capture", tools, "interface_error", str(exc))
         threading.Thread(target=work, daemon=True).start()
 
     # -- capture
@@ -209,6 +208,8 @@ class WiresharkView(View):
             self.after(200, self._tick, job)
 
     def event(self, job, kind, value):
+        if kind in ("interfaces", "interface_error") and job is not self.tools:
+            return
         if kind == "interfaces":
             self._listing = False
             self.interfaces = {}
