@@ -19,6 +19,7 @@ class Layer(str, Enum):
     IP = "IP, DHCP & Routing (L3)"
     OS = "Firewall, Services & Ports (L4/OS)"
     APP = "DNS, Proxy, VPN & Enterprise (L7)"
+    SEC = "Security Audit"
 
 
 @dataclass

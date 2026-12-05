@@ -4,10 +4,10 @@ from __future__ import annotations
 import customtkinter as ctk
 
 from core import __version__
+from core.logo import draw_logo
 
 from . import theme as t
 from .icons import draw_icon
-from .logo import draw_logo
 from .widgets import Badge, secondary_button
 
 CHECK_LABEL = "Check for updates"
