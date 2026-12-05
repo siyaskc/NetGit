@@ -26,7 +26,7 @@ SETUP = ROOT / "Output" / f"NetGit-Setup-v{SHORT_VERSION}.exe"
 
 def make_icon(path: Path = ICON) -> Path:
     """Write the 3-node NetGit mark as a multi-size Windows icon."""
-    from ui.logo import save_ico
+    from core.logo import save_ico
     return save_ico(path)
 
 
@@ -65,6 +65,8 @@ def pyinstaller_args() -> list[str]:
         "--version-file", str(version_file()),
         # CustomTkinter loads themes and fonts from data files at run time
         "--collect-all", "customtkinter",
+        # reportlab loads its built-in font metrics by name
+        "--collect-submodules", "reportlab.pdfbase",
         "--add-data", f"{ICON}{sep}assets",
         "--add-data", f"{ROOT / 'LICENSE_AND_PRIVACY.txt'}{sep}.",
         "--distpath", str(ROOT / "dist"),
@@ -91,6 +93,7 @@ def build_exe() -> None:
     try:
         import PyInstaller.__main__
         import customtkinter  # noqa: F401  (fail early if missing)
+        import reportlab      # noqa: F401
     except ImportError as exc:
         raise SystemExit(f"Missing dependency ({exc}). Run: pip install -r requirements.txt")
     make_icon()

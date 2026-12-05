@@ -9,7 +9,7 @@ import sys
 import time
 
 # --self-test exit codes
-OK, STARTUP_FAILED, TIMED_OUT, UI_ERROR, COLLECTOR_ERROR = 0, 2, 3, 4, 5
+OK, STARTUP_FAILED, TIMED_OUT, UI_ERROR, COLLECTOR_ERROR, EXPORT_ERROR = 0, 2, 3, 4, 5, 6
 
 
 def self_test(timeout: float = 150) -> int:
@@ -33,6 +33,7 @@ def self_test(timeout: float = 150) -> int:
             for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "connectors", "export"):
                 app.show(name)
                 app.update()
+        exported = report is None or _can_export(report, app.analysis)
         app.close()
     except Exception:  # a windowed build must never block on an error dialog here
         return STARTUP_FAILED
@@ -40,10 +41,23 @@ def self_test(timeout: float = 150) -> int:
         return UI_ERROR
     if report is None:
         return TIMED_OUT
+    if not exported:
+        return EXPORT_ERROR
     broken = any(r.summary.startswith("Check could not complete") for r in report.results)
     if broken or report.snapshot.errors or not report.snapshot.available:
         return COLLECTOR_ERROR
     return OK
+
+
+def _can_export(report, analysis) -> bool:
+    """Renders both documents in memory: proves the packaged build includes what they need."""
+    try:
+        from core.export import build_payload
+        from core.report_exporter import render_html, render_pdf
+        payload = build_payload(report, analysis, anonymize=True)
+        return render_pdf(payload).startswith(b"%PDF") and "<html" in render_html(payload)
+    except Exception:
+        return False
 
 
 def main() -> int:
