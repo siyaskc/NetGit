@@ -67,8 +67,8 @@ class SectionBlock(Block):
         if not self.on_toggle:
             p.text(2, 10, self.text.upper(), 10, t.MUTED, "bold")
             return 32
-        fill = t.ACCENT_SOFT if self.hover else t.SUBTLE
-        p.box(0, 4, width, 30, 8, fill, under=t.BG)
+        fill = t.GLASS_ACCENT if self.hover else t.SUBTLE
+        p.box(0, 4, width, 30, 9, fill, (t.GLASS_EDGE_LIGHT, t.BORDER_STRONG), under=t.BG, highlight=True)
         p.text(18, 19, "\u25B8" if self.collapsed else "\u25BE", 11, t.MUTED, anchor="center")
         p.text(34, 19, self.text.upper(), 10, t.ACCENT_HOVER if self.hover else t.TEXT_2, "bold", anchor="w")
         p.text(width - 14, 19, self.note, 11, t.MUTED, anchor="e")
@@ -128,7 +128,7 @@ class ResultBlock(Block):
             command_h = height_of(r.fix_command, 12, inner - 24, True) + 34 if r.fix_command else 0
             total += body + (command_h + 8 if command_h else 0) + 24
 
-        p.card(0, 0, width, total, border=t.ACCENT_BORDER if self.hover else t.BORDER)
+        p.card(0, 0, width, total, hover=self.hover)
         chevron = "\u25BE" if self.expanded else "\u25B8"
         p.text(20, head / 2, chevron, 12, t.MUTED, anchor="center")
         p.pill(36, head / 2 - 10, status, t.STATUS[status], width=52)
@@ -203,7 +203,7 @@ class BannerBlock(Block):
         also_h = height_of(also, 12, inner) + 28 if also else 0
         total = 50 + summary_h + 12 + (panel_h + 10 if panel_h else 0) + also_h + 30
 
-        p.card(0, 0, width, total, fill=t.ACCENT_SOFT, border=t.ACCENT_BORDER, radius=12)
+        p.card(0, 0, width, total, fill=t.ACCENT_SOFT, border=("#D3E3FD", "#A9C6F7"), radius=14)
         p.text(20, 15, "AI Root-Cause Summary", 15, t.ACCENT_HOVER, "bold")
         x = 20 + p.text_width("AI Root-Cause Summary", 15, "bold") + 12
         label, colors = t.VERDICT[a.verdict]
@@ -216,7 +216,7 @@ class BannerBlock(Block):
         p.text(20, y, a.summary, 14, t.TEXT, width=inner)
         y += summary_h + 12
         if panel_h:
-            p.card(20, y, inner, panel_h, border=t.ACCENT_BORDER, shadow=False, under=t.ACCENT_SOFT)
+            p.card(20, y, inner, panel_h, border=("#DCE8FD", "#B9D0F8"), shadow=False, under=t.ACCENT_SOFT)
             p.text(36, y + 11, "Step-by-Step Recommended Solutions", 12, t.TEXT, "semibold")
             row = y + 38
             for number, (step, h) in enumerate(zip(steps, step_heights), 1):

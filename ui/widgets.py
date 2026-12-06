@@ -9,10 +9,15 @@ from . import theme as t
 
 
 class Card(ctk.CTkFrame):
+    """A frosted glass panel: near-white fill, blue-tinted edge and a bright inner highlight along the top."""
+
     def __init__(self, master, **kwargs):
-        options = {"fg_color": t.SURFACE, "border_color": t.BORDER, "border_width": 1, "corner_radius": 10}
+        options = {"fg_color": t.GLASS, "border_color": t.GLASS_EDGE_DARK, "border_width": 1, "corner_radius": 12}
         options.update(kwargs)
         super().__init__(master, **options)
+        if options["fg_color"] == t.GLASS:
+            shine = tkinter.Frame(self, bg=t.GLASS_HI, height=1, bd=0, highlightthickness=0)
+            shine.place(x=14, y=1, relwidth=1, width=-28, height=1)
 
 
 class WrapLabel(ctk.CTkLabel):
@@ -76,23 +81,24 @@ class Segmented(ctk.CTkSegmentedButton):
 def primary_button(master, text, command, width=140, **kwargs):
     return ctk.CTkButton(master, text=text, command=command, width=width, height=34, corner_radius=7,
                          fg_color=t.ACCENT, hover_color=t.ACCENT_HOVER, text_color=t.SURFACE,
-                         text_color_disabled="#DBEAFE", font=t.font(12, True), **kwargs)
+                         border_width=1, border_color="#5B8DF0", text_color_disabled="#DBEAFE",
+                         font=t.font(12, True), **kwargs)
 
 
 def secondary_button(master, text, command, width=110, height=34, **kwargs):
     return ctk.CTkButton(master, text=text, command=command, width=width, height=height, corner_radius=7,
-                         fg_color=t.SURFACE, hover_color=t.SUBTLE, text_color=t.TEXT,
+                         fg_color=t.GLASS, hover_color=t.HOVER, text_color=t.TEXT,
                          border_width=1, border_color=t.BORDER_STRONG, font=t.font(12, True), **kwargs)
 
 
 def entry(master, placeholder="", width=200):
     return ctk.CTkEntry(master, placeholder_text=placeholder, width=width, height=34, corner_radius=7,
-                        fg_color=t.SURFACE, border_color=t.BORDER_STRONG, border_width=1,
+                        fg_color=t.GLASS, border_color=t.BORDER_STRONG, border_width=1,
                         text_color=t.TEXT, placeholder_text_color=t.MUTED, font=t.font(12))
 
 
 def textbox(master, height=160, mono=True):
-    return ctk.CTkTextbox(master, height=height, fg_color=t.BG, border_color=t.BORDER, border_width=1,
+    return ctk.CTkTextbox(master, height=height, fg_color=t.GLASS, border_color=t.GLASS_EDGE_DARK, border_width=1,
                           text_color=t.TEXT, corner_radius=8, font=t.font(12, mono=mono), wrap="word")
 
 

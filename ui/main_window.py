@@ -18,6 +18,7 @@ from engine import analyze
 from engine.scan_plan import Engines
 from engine.external import open_unelevated
 
+from . import glass
 from . import theme as t
 from .ai_assistant_tab import AssistantView
 from .connectors_view import ConnectorsView
@@ -85,7 +86,7 @@ class NetGitApp(ctk.CTk):
         self.sidebar = Sidebar(self, self.show, lambda: self.check_updates(manual=True), self._set_update_check,
                                self.store.setting("update_check"))
         self.sidebar.grid(row=0, column=0, rowspan=4, sticky="nsw")
-        ctk.CTkFrame(self, width=1, fg_color=t.BORDER, corner_radius=0).grid(row=0, column=1, rowspan=4, sticky="ns")
+        ctk.CTkFrame(self, width=1, fg_color=t.BORDER_STRONG, corner_radius=0).grid(row=0, column=1, rowspan=4, sticky="ns")
         self.header = Header(self, self.refresh_info, is_elevated())
         self.header.grid(row=0, column=2, sticky="ew")
         ctk.CTkFrame(self, height=1, fg_color=t.BORDER, corner_radius=0).grid(row=1, column=2, sticky="ew")
@@ -99,6 +100,7 @@ class NetGitApp(ctk.CTk):
             view.grid(row=0, column=0, sticky="nsew")
         self.current = ""
         self.show("dashboard")
+        self.window_hint = glass.apply_window_hints(self)      # Windows 11 title bar tint; no-op elsewhere
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(60, self._drain)
         self.refresh_info()

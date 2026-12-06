@@ -10,6 +10,9 @@ import tkinter
 
 import customtkinter as ctk
 
+from PIL import ImageTk
+
+from . import glass
 from . import theme as t
 from .paint import Painter
 from .scrolling import SmoothScroller, wheel_delta
@@ -32,6 +35,7 @@ class Feed(ctk.CTkFrame):
         self.bar.grid(row=0, column=1, sticky="ns", padx=(0, 2))
         self.canvas.configure(yscrollcommand=self.bar.set)
         self.painter = Painter(self.canvas)
+        self._glow = None            # keeps the PhotoImage alive
         self.scroller = SmoothScroller(self.canvas, self._scale)
         self.blocks: list = []
         self.pending = False
@@ -59,6 +63,7 @@ class Feed(ctk.CTkFrame):
         self.canvas.delete("all")
         self.painter.reset(self._scale())
         self._width = self.canvas.winfo_width()
+        self._draw_glow()
         self.hovered = None
         for block in self.blocks:
             block.height = 0
@@ -119,6 +124,19 @@ class Feed(ctk.CTkFrame):
         self.canvas.yview_moveto(0)
 
     # -- internals
+    def _draw_glow(self) -> None:
+        """Soft light behind the first screen. One opaque image at the very bottom of the drawing order."""
+        self._glow = None
+        if not glass.effects_enabled():
+            return
+        try:
+            width = max(self._width, 200)
+            image = glass.glow(width, self.painter.px(glass.GLOW_HEIGHT))
+            self._glow = ImageTk.PhotoImage(image, master=self.canvas)
+            self.canvas.create_image(0, 0, image=self._glow, anchor="nw", tags="glow")
+        except Exception:            # decoration only: a failure must never stop the list from drawing
+            self._glow = None
+
     def _scale(self) -> float:
         return ctk.ScalingTracker.get_widget_scaling(self)
 
