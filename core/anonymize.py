@@ -10,7 +10,9 @@ KEEP = {"8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "0.0.0.0", "127.0.0.1", "::1
 PUBLIC_NAMES = {"localhost", "workgroup", "www.microsoft.com", "www.google.com",
                 "www.msftconnecttest.com", "time.windows.com"}
 
-_MAC = re.compile(r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])")
+# a colon may follow a MAC ("AA-BB-...-01: open ports") as long as no further hex pair comes after it
+_MAC = re.compile(r"(?<![0-9A-Fa-f-])(?<![0-9A-Fa-f]{2}:)(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}"
+                  r"(?![0-9A-Fa-f-])(?!:[0-9A-Fa-f])")
 _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)")
 _IPV6 = re.compile(r"(?<![\w:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:%\w+)?(?![\w:])")
 _UNC_URL = re.compile(r"(?<=://)[^/\s:;]+")

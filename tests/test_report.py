@@ -43,6 +43,12 @@ class Reports(unittest.TestCase):
                 for secret in ("ACC-PC-07", "anita", "192.168.10.", "3C-52-82", "example.in"):
                     self.assertNotIn(secret, text, f"{secret} in {name}")
 
+    def test_mac_followed_by_punctuation_is_redacted(self):
+        from core.anonymize import Anonymizer
+        text = Anonymizer().text("AA-BB-CC-00-00-01: 23/Telnet; aa:bb:cc:00:00:02: open (AA-BB-CC-00-00-01)")
+        self.assertEqual(text, "<MAC-1>: 23/Telnet; <MAC-2>: open (<MAC-1>)")
+        self.assertEqual(Anonymizer().text("fe80::1%5"), "<IPV6-1>")
+
     def test_hostile_text_stays_text(self):
         report, analysis = scan()
         report.results.append(CheckResult(Status.FAIL, HOSTILE, details=[HOSTILE, "x" * 3000] * 200,

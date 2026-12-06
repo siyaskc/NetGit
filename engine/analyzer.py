@@ -14,7 +14,7 @@ ESSENTIAL = ("adapter", "ip_config", "internet", "dns")
 
 @dataclass
 class Analysis:
-    verdict: str                      # healthy | attention | degraded | critical | inconclusive
+    verdict: str          # healthy | scoped | attention | degraded | critical | inconclusive
     summary: str
     primary: Diagnosis | None = None
     secondary: list[Diagnosis] = field(default_factory=list)
@@ -56,7 +56,8 @@ def _generic(item: CheckResult) -> Diagnosis:
         [item.check_id], "Medium", item.fix_command)
 
 
-def analyze(results: list[CheckResult]) -> Analysis:
+def analyze(results: list[CheckResult], unselected=()) -> Analysis:
+    """`unselected` holds check ids the user left out on purpose, which is not a collection failure."""
     facts = Facts(results)
     unverified = [r.title for r in results if r.status is Status.SKIP]
 
@@ -81,15 +82,23 @@ def analyze(results: list[CheckResult]) -> Analysis:
     found.sort(key=lambda d: -d.severity)
 
     if not found:
-        missing = [c for c in ESSENTIAL
-                   if facts.status(c) in (None, Status.SKIP)]
-        if missing:
+        left_out = set(unselected)
+        broken = [c for c in ESSENTIAL if c not in left_out and facts.status(c) in (None, Status.SKIP)]
+        measured = [r for r in results if r.status is not Status.SKIP]
+        if broken or not measured:
             return Analysis(
                 "inconclusive",
                 PREFIX + "I could not collect enough data to judge this network. "
                          "Run NetGit on Windows with administrator rights and scan again.",
                 unverified=unverified)
         note = f" {len(unverified)} check(s) could not be measured." if unverified else ""
+        if left_out.intersection(ESSENTIAL):
+            return Analysis(
+                "scoped", f"{PREFIX}No problems were found in what you selected. The core connectivity tests "
+                          f"were not all part of this scan, so this is not a verdict on the whole network.{note}",
+                unverified=unverified)
+        if left_out:
+            note += " Modules you did not select were not checked."
         chain = _observed_chain(facts, set()) or "Your PC passed the core tests"
         return Analysis("healthy", f"{PREFIX}{chain}, and DNS resolves names. "
                                    f"No problems were detected.{note}", unverified=unverified)

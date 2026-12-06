@@ -20,13 +20,13 @@ class DashboardView(View):
         ctk.CTkLabel(hero, text="AI Network Troubleshooting Assistant", font=t.font(15, True),
                      text_color=t.TEXT, height=22).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 0))
         WrapLabel(hero, "Checks cable to cloud: adapter, IP, gateway, firewall, services, uptime, DNS, proxy and VPN. "
-                        "Diagnostics only read and test; they never change your settings.",
+                        "Pick networking and security modules on the Scan page. Nothing changes your settings.",
                   size=12, color=t.TEXT_2).grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 14))
         actions = ctk.CTkFrame(hero, fg_color="transparent")
         actions.grid(row=0, column=1, rowspan=2, padx=16)
-        self.run_button = primary_button(actions, "Run Full 360\u00b0 Scan", self._run, width=170)
+        self.run_button = primary_button(actions, "Run Scan", self._run, width=132)
         self.run_button.pack(side="left", padx=6)
-        secondary_button(actions, "Watch Mode", lambda: app.show("watch")).pack(side="left")
+        secondary_button(actions, "Scan Profile", lambda: app.show("scan")).pack(side="left")
         self.list = self.feed(2)
         self.on_report()
 

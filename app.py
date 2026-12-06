@@ -18,11 +18,14 @@ def self_test(timeout: float = 150) -> int:
     Reports only through the exit code, so the elevated process writes no files.
     """
     try:
+        from core.profiles import BY_KEY
         from ui.main_window import NetGitApp
         app = NetGitApp(automation=False)      # a test run must never post alerts
         errors: list = []
         app.report_callback_exception = lambda *exc: errors.append(exc)
         app.show("scan")
+        # every module except the LAN sweep: a build machine's network must not be scanned
+        app.views["scan"].card.select(key for key in BY_KEY if key != "sweep")
         app.start_scan()
         end = time.monotonic() + timeout
         while (app.report is None or app.views["scan"].list.pending) and not errors and time.monotonic() < end:

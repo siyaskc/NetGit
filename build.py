@@ -1,7 +1,7 @@
 """Build NetGit into a single elevated Windows executable.
 
     python build.py              generate the icon and build dist/netgit.exe
-    python build.py --installer  also compile Output/NetGit-Setup-v2.0.exe (needs Inno Setup)
+    python build.py --installer  also compile Output/NetGit-Setup-v3.0.exe (needs Inno Setup)
     python build.py --icon-only  only generate assets/netgit.ico
 """
 from __future__ import annotations

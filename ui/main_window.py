@@ -14,6 +14,7 @@ from core.scanner import Scanner
 from core.snapshot import Snapshot
 from core.updater import check_for_update
 from engine import analyze
+from engine.scan_plan import Engines
 from engine.external import open_unelevated
 
 from . import theme as t
@@ -51,7 +52,7 @@ def is_elevated() -> bool | None:
 
 class NetGitApp(ctk.CTk):
     def __init__(self, runner: Runner | None = None, store: ConfigStore | None = None,
-                 http: Http | None = None, automation: bool = True):
+                 http: Http | None = None, automation: bool = True, engines: Engines | None = None):
         t.apply()
         super().__init__(fg_color=t.BG)
         self.title("NetGit — Network Diagnostic & AI Troubleshooting Advisor")
@@ -69,6 +70,7 @@ class NetGitApp(ctk.CTk):
         self.scanner = Scanner(self.runner)
         self.store = store or ConfigStore()
         self.http = http or Http()
+        self.engines = engines or Engines()   # network functions behind the optional scan modules
         self.automation = automation          # False: never send automatic alerts or uploads
         self.report = None
         self.analysis = None
@@ -188,8 +190,8 @@ class NetGitApp(ctk.CTk):
         if self.scanning:
             return
         view = self.views["scan"]
-        options = view.options()
-        if options is None:
+        plan = view.plan()
+        if plan is None:
             return
         self.scanning = True
         view.scan_started()
@@ -198,8 +200,9 @@ class NetGitApp(ctk.CTk):
         def work():
             try:
                 report = self.scanner.scan(
-                    options, lambda done, total, label, _: self.post("progress", done, total, label))
-                self.post("done", report, analyze(report.results))
+                    plan.options, lambda done, total, label, _: self.post("progress", done, total, label),
+                    checks=plan.checks, stages=plan.stages, profile=plan.profile)
+                self.post("done", report, analyze(report.results, report.unselected))
             except Exception as exc:  # show it instead of dying silently on a thread
                 self.post("error", str(exc))
         threading.Thread(target=work, daemon=True).start()
