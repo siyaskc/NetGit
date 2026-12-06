@@ -71,6 +71,16 @@ PART A - LICENSE AGREEMENT
    VirusTotal does not permit its free public API in commercial products,
    services or business workflows that do not contribute new files.
 
+5D. AI ASSISTANT
+   The NetGit AI Assistant answers offline by default, using the scan on your
+   computer and built-in knowledge. Nothing is sent. The optional Cloud AI mode
+   is off until you enable it, supply your own API key and accept a privacy
+   notice. It sends your question and a summary of the latest scan to the AI
+   provider you chose. IP addresses, MAC addresses, host names, tokens and user
+   names in paths are replaced with placeholders first, but text you type is
+   only pattern-matched. Free-tier plans of some providers may retain or review
+   submitted content: read your provider's terms. AI answers can be wrong.
+
 6. ANALYSIS IS ADVISORY
    The "NetGit AI Engine" is an automated rule-based reasoning system that
    runs on your computer. Its conclusions and recommendations can be wrong or
@@ -158,8 +168,14 @@ PART B - PRIVACY POLICY
      - Supabase sync: the full report is uploaded when you press send, or
        automatically if you enable it. Anonymisation is on by default for
        uploads and off by default for alerts.
-     Keys and webhook addresses are stored in %APPDATA%\NetGit\config.json,
-     encrypted with Windows DPAPI for your Windows account. Programs running
+     - Cloud AI Assistant: only when you enable it and press Send. Your
+       question and a masked scan summary go to your chosen AI provider.
+       "Preview" shows exactly what would be sent. Nothing is sent in the
+       background.
+     Keys and webhook addresses are stored in %APPDATA%\NetGit\config.json
+     (Windows) or ~/.config/NetGit/config.json (Linux, private 0700/0600),
+     encrypted with Windows DPAPI for your Windows account, or with a key in
+     your desktop keyring or a private key file on Linux. Programs running
      under that account can still decrypt them. Uninstalling does not remove
      this file; use the Remove buttons or delete it.
 

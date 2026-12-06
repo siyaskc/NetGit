@@ -89,7 +89,9 @@ def analyze(results: list[CheckResult], unselected=()) -> Analysis:
             return Analysis(
                 "inconclusive",
                 PREFIX + "I could not collect enough data to judge this network. "
-                         "Run NetGit on Windows with administrator rights and scan again.",
+                         + ("Run NetGit as root (sudo) and make sure the iproute2 and iputils-ping packages "
+                            "are installed, then scan again." if facts.linux else
+                            "Run NetGit on Windows with administrator rights and scan again."),
                 unverified=unverified)
         note = f" {len(unverified)} check(s) could not be measured." if unverified else ""
         if left_out.intersection(ESSENTIAL):

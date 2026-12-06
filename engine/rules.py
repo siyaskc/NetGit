@@ -43,6 +43,16 @@ class Facts:
 
     def __init__(self, results):
         self.results = {r.check_id: r for r in results}
+        # every result is stamped with the platform it was measured on; older reports are Windows
+        self.platform = next((r.facts["platform"] for r in results if r.facts.get("platform")), "Windows")
+
+    @property
+    def linux(self) -> bool:
+        return self.platform == "Linux"
+
+    def pick(self, windows, linux):
+        """The Windows or Linux wording of a sentence, step list or command."""
+        return linux if self.linux else windows
 
     def get(self, check_id: str, key: str, default=None):
         item = self.results.get(check_id)
@@ -75,14 +85,18 @@ def link_down(f: Facts):
             "Swap in a known-good patch cable.",
             "Try another switch port and confirm the link LED lights up.",
             "Check that the switch port is not shut down or error-disabled."]),
-        "disabled": ("the network adapter is disabled", [
+        "disabled": ("the network adapter is disabled", f.pick([
             "Enable the adapter in Network Connections (ncpa.cpl).",
-            "If it disables itself again, check group policy, power management and the driver."]),
+            "If it disables itself again, check group policy, power management and the driver."], [
+            "Bring the interface up (sudo ip link set <interface> up) or enable it in NetworkManager.",
+            "If it goes down again, check rfkill, NetworkManager's settings, power management and the driver."])),
         "disconnected": ("no network adapter is connected", [
             "Turn off airplane mode and join the correct Wi-Fi network, or plug in a cable."]),
-        "no_adapter": ("Windows does not detect a physical network adapter", [
+        "no_adapter": (f.pick("Windows", "Linux") + " does not detect a physical network adapter", f.pick([
             "Check Device Manager for a missing or failed NIC driver.",
-            "Confirm the adapter is enabled in BIOS/UEFI."]),
+            "Confirm the adapter is enabled in BIOS/UEFI."], [
+            "Run lspci -nnk (or lsusb) and dmesg to see whether the NIC is detected and its driver loaded.",
+            "Install any missing firmware package, then confirm the adapter is enabled in BIOS/UEFI."])),
     }[state]
     return Diagnosis("link_down", Severity.CRITICAL, "No network link", cause, steps, ["adapter"],
                      fix_command=f.command("adapter"),
@@ -98,8 +112,10 @@ def dhcp_failure(f: Facts):
         evidence, command = ["apipa", "services"], f.command("services") + "\nipconfig /renew"
         explains = UPSTREAM | {"gateway", "ip_config", "services"}
     else:
-        cause = "no DHCP server answered, so Windows assigned itself a 169.254.x.x (APIPA) address"
-        steps = ["Run ipconfig /release then ipconfig /renew.",
+        cause = ("no DHCP server answered, so " + f.pick("Windows assigned itself", "this machine fell back to")
+                 + " a 169.254.x.x (APIPA) address")
+        steps = [f.pick("Run ipconfig /release then ipconfig /renew.",
+                        "Renew the lease (sudo nmcli device reapply <interface>, or release and renew with dhclient)."),
                  "Check whether neighbouring PCs get addresses; if not, check the DHCP server and scope.",
                  "Verify the switch port VLAN and any DHCP relay (ip helper-address).",
                  "Check 802.1X/NAC and MAC filtering for this device."]
@@ -117,8 +133,9 @@ def ip_conflict(f: Facts):
     return Diagnosis(
         "ip_conflict", Severity.CRITICAL if active else Severity.MEDIUM, "IP address conflict",
         "another device is using the same IP address" if active
-        else "Windows logged IP address conflicts earlier this week",
-        ["Identify the other device's MAC from the Event ID 4199 message.",
+        else f.pick("Windows", "the system journal") + " logged IP address conflicts earlier this week",
+        [f.pick("Identify the other device's MAC from the Event ID 4199 message.",
+                "Identify the other device's MAC from the journal message (journalctl -g 'duplicate address')."),
          "Locate it in the switch MAC table or DHCP leases.",
          "Move static devices outside the DHCP pool or create reservations.",
          "Renew this PC's lease."],
@@ -168,7 +185,8 @@ def upstream_down(f: Facts):
                       "Confirm whether other PCs have lost internet too.",
                       "Check perimeter firewall rules and any block on this PC's IP.",
                       "Contact the ISP with the route trace."],
-                     ["gateway", "internet", "tracert"], "High", "tracert -d 8.8.8.8", UPSTREAM)
+                     ["gateway", "internet", "tracert"], "High", f.pick("tracert -d 8.8.8.8", "traceroute -n 8.8.8.8"),
+                     UPSTREAM)
 
 
 def dns_failure(f: Facts):
@@ -183,10 +201,11 @@ def dns_failure(f: Facts):
     caution = ("This PC is domain-joined: use only your domain DNS servers; public DNS breaks sign-in "
                "and shares." if joined else
                "To confirm, temporarily test with a known-good resolver such as 1.1.1.1.")
-    steps = ["Test each configured server with nslookup.",
+    steps = [f.pick("Test each configured server with nslookup.", "Test each configured server with dig @server name."),
              "Correct the DNS addresses on the adapter or in DHCP option 006.",
              "Check the DNS server service and any firewall rule for UDP/TCP 53.",
-             caution, "Flush the cache with ipconfig /flushdns and scan again."]
+             caution, f.pick("Flush the cache with ipconfig /flushdns and scan again.",
+                             "Flush the cache with sudo resolvectl flush-caches and scan again.")]
     if "Dnscache" in f.get("services", "stopped", []):
         cause, severity = "the DNS Client service is not running", Severity.CRITICAL
         steps = ["Start the DNS Client service, rebooting if Windows refuses to start it."] + steps[-1:]
@@ -215,11 +234,16 @@ def proxy_broken(f: Facts):
     if f.get("proxy", "reachable") is not False:
         return None
     return Diagnosis("proxy_broken", Severity.HIGH, "Unreachable proxy",
-                     f"Windows is set to use a proxy ({f.get('proxy', 'server')}) that is not responding, "
-                     "so browsers may fail even though the network works",
-                     ["Open Settings > Network & Internet > Proxy.",
-                      "If no proxy is required, turn it off; otherwise correct the address.",
-                      "If it re-enables itself, check group policy and run a malware scan."],
+                     f"{f.pick('Windows is', 'this system is')} set to use a proxy ({f.get('proxy', 'server')}) "
+                     "that is not responding, so browsers may fail even though the network works",
+                     f.pick(["Open Settings > Network & Internet > Proxy.",
+                             "If no proxy is required, turn it off; otherwise correct the address.",
+                             "If it re-enables itself, check group policy and run a malware scan."],
+                            ["Check the proxy variables (env | grep -i proxy), /etc/environment and your desktop's "
+                             "network proxy settings.",
+                             "If no proxy is required, unset it; otherwise correct the address.",
+                             "If it keeps coming back, check shell profiles and system-wide settings, "
+                             "and run a malware scan."]),
                      ["proxy"], fix_command=f.command("proxy"))
 
 
@@ -260,12 +284,13 @@ def untrusted_https(f: Facts):
 
 
 def simple(rule_id, check_id, severity, title, cause_fn, steps, confidence="High"):
-    """Rule for a self-contained finding."""
+    """Rule for a self-contained finding. `steps` is a list, or {"Windows": [...], "Linux": [...]}."""
     def rule(f: Facts):
         cause = cause_fn(f)
         if not cause:
             return None
-        return Diagnosis(rule_id, severity, title, cause, steps, [check_id], confidence, f.command(check_id))
+        chosen = steps[f.platform] if isinstance(steps, dict) else steps
+        return Diagnosis(rule_id, severity, title, cause, chosen, [check_id], confidence, f.command(check_id))
     return rule
 
 
@@ -293,14 +318,16 @@ def _public(f):
 
 
 def _fw_off(f):
-    if f.get("firewall", "disabled", []):
+    # Linux workstations and servers often rely on a perimeter firewall, so the check reports INFO only
+    if f.get("firewall", "disabled", []) and not f.linux:
         return "Windows Firewall is switched off for: " + ", ".join(f.get("firewall", "disabled"))
 
 
 def _services(f):
     stopped = f.get("services", "stopped", [])
     if stopped:
-        return "required Windows services are not running (" + ", ".join(stopped) + ")"
+        return (f.pick("required Windows services are not running (", "the network manager service is not running (")
+                + ", ".join(stopped) + ")")
 
 
 def _mtu(f):
@@ -328,14 +355,16 @@ def pending_reboot(f: Facts):
         severity, cause = Severity.HIGH, f"a network device ({devices[0]}) is waiting for a restart to work properly"
     elif pending:
         severity = Severity.MEDIUM
-        cause = f"Windows is waiting for a restart ({', '.join(f.get('uptime', 'reasons', []))})"
+        cause = (f"{f.pick('Windows is', 'this system is')} waiting for a restart "
+                 f"({', '.join(f.get('uptime', 'reasons', []))})")
     elif events:
         severity = Severity.MEDIUM
         cause = f"Windows logged {events} TCP/IP port reuse or exhaustion error(s) this week"
     else:
         severity = Severity.LOW
         cause = f"this PC has not had a full restart for {days:.0f} days, which can leave stale network state"
-    steps = ["Save open work and use Restart (not Shut down), then run the scan again."]
+    steps = [f.pick("Save open work and use Restart (not Shut down), then run the scan again.",
+                    "Save open work and reboot, then run the scan again.")]
     if events:
         steps.append("If port errors return, find the process holding many connections with netstat -ano.")
     return Diagnosis("pending_reboot", severity, "Restart needed", cause, steps, ["uptime"],
@@ -347,7 +376,9 @@ RULES = [
     proxy_broken, hosts_hijack,
     dns_tampering, untrusted_https, pending_reboot,
     simple("services", "services", Severity.HIGH, "Stopped network services", _services,
-           ["Review services.msc and start the listed services.", "Check what disabled them."]),
+           {"Windows": ["Review services.msc and start the listed services.", "Check what disabled them."],
+            "Linux": ["Run systemctl status on the listed units and start them with systemctl start.",
+                      "If this machine uses netplan, ifupdown or another manager, this finding can be ignored."]}),
     simple("link_speed", "link_speed", Severity.MEDIUM, "Slow or mismatched link", _duplex,
            ["Replace the patch cable (Cat5e or better).", "Set NIC and switch port to auto-negotiate.",
             "Check for a 100 Mbps phone or unmanaged switch in the path."]),
@@ -361,7 +392,10 @@ RULES = [
            ["Confirm this is a trusted office network.", "Change the network category to Private.",
             "Re-test sharing and printing."], "Medium"),
     simple("clock", "ntp", Severity.MEDIUM, "Clock skew", _clock,
-           ["Resynchronise time with w32tm /resync.", "Check the configured time source and CMOS battery."]),
+           {"Windows": ["Resynchronise time with w32tm /resync.",
+                        "Check the configured time source and CMOS battery."],
+            "Linux": ["Enable time sync (sudo timedatectl set-ntp true) and step the clock (chronyc makestep).",
+                      "Check the configured time source and CMOS battery."]}),
     simple("mtu", "mtu", Severity.LOW, "Reduced MTU", _mtu,
            ["If large pages, uploads or VPN stall, enable MSS clamping on the router.",
             "Otherwise no action is needed."], "Medium"),

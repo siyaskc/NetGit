@@ -29,6 +29,7 @@ downloads or installs anything. Clear **Check at startup** in the sidebar to tur
 | Compare PCs | Differences between a problem PC and a working one (JSON reports) |
 | Nmap Scanner | Host discovery, service versions, OS and vulnerability scripts; results table and CSV |
 | Wireshark / TShark | Timed capture with quick filters, plain-English findings, open or save the .pcap |
+| AI Assistant | Offline agent answering from your scan (default, nothing leaves the PC); optional cloud AI with your own key and automatic masking of IPs, MACs, host names, tokens and user paths |
 | API Connectors | AbuseIPDB/VirusTotal checks, Slack/Teams alerts, optional Supabase sync |
 | Export & Reports | Executive PDF and printable HTML reports, TXT and JSON, anonymized by default |
 

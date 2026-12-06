@@ -19,6 +19,7 @@ from engine.scan_plan import Engines
 from engine.external import open_unelevated
 
 from . import theme as t
+from .ai_assistant_tab import AssistantView
 from .connectors_view import ConnectorsView
 from .nmap_view import NmapView
 from .shell import CHECK_LABEL, Header, Sidebar
@@ -31,7 +32,7 @@ from .views.watch import WatchView
 from .wireshark_view import WiresharkView
 
 VIEWS = {"dashboard": DashboardView, "scan": ScanView, "watch": WatchView,
-         "compare": CompareView, "nmap": NmapView, "wireshark": WiresharkView,
+         "compare": CompareView, "assistant": AssistantView, "nmap": NmapView, "wireshark": WiresharkView,
          "connectors": ConnectorsView, "export": ExportView}
 
 
@@ -233,6 +234,9 @@ class NetGitApp(ctk.CTk):
     def _on_error(self, message):
         self._scan_ended()
         self.views["scan"].scan_finished(f"Scan failed: {message}", failed=True)
+
+    def _on_ai(self, job, kind, value):
+        self.views["assistant"].event(job, kind, value)
 
     def _on_nmap(self, job, kind, value):
         self.views["nmap"].event(job, kind, value)
