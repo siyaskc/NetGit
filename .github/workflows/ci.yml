@@ -18,3 +18,16 @@ jobs:
       - run: python -m unittest -v
       - run: python -m tests.windows_smoke
       - run: python -m tests.ui_smoke
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk iproute2 iputils-ping
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v
+      - run: xvfb-run -a python -m tests.ui_smoke

@@ -1,16 +1,20 @@
 """Optional integrations: threat intelligence, chat alerts and cloud sync.
 
-Nothing here runs unless the engineer configures it. Keys are stored encrypted
-with Windows DPAPI for the current user, requests use HTTPS only, redirects are
+Nothing here runs unless the engineer configures it. Keys are stored encrypted:
+Windows DPAPI (current user) on Windows, a private 0600 store on Linux whose master key lives in the
+desktop keyring when there is one. Requests use HTTPS only, redirects are
 never followed (so a key cannot be forwarded elsewhere) and error messages
 never contain a key or webhook address.
 """
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -21,10 +25,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from . import __version__
+from . import __version__, osinfo
 from .export import build_payload
 from .models import CheckResult, Status
-from .runner import IS_WINDOWS
+from .runner import IS_WINDOWS, CollectionError
 from .snapshot import as_list
 
 SECRETS = ("abuseipdb_key", "virustotal_key", "webhook_url", "supabase_key")
@@ -73,7 +77,7 @@ class DpapiProtector:
 
     def _call(self, name: str, data: bytes) -> bytes:
         if not self.available:
-            raise ConnectorError("Encrypted key storage needs Windows (DPAPI).")
+            raise ConnectorError("Windows DPAPI is only available on Windows.")
         import ctypes
         from ctypes import wintypes
 
@@ -100,15 +104,133 @@ class DpapiProtector:
             kernel32.LocalFree(output.data)
 
 
+MAGIC = b"NG1"
+KEYRING_SERVICE, KEYRING_USER = "NetGit", "master-key"
+
+
+def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+    blocks, counter = [], 0
+    while sum(map(len, blocks)) < length:
+        blocks.append(hmac.new(key, b"enc" + nonce + counter.to_bytes(8, "big"), hashlib.sha256).digest())
+        counter += 1
+    return b"".join(blocks)[:length]
+
+
+def seal(key: bytes, data: bytes, nonce: bytes | None = None) -> bytes:
+    """Encrypt-then-MAC with standard-library HMAC-SHA256 only: MAGIC + nonce + ciphertext + tag."""
+    nonce = nonce or os.urandom(16)
+    body = bytes(a ^ b for a, b in zip(data, _keystream(key, nonce, len(data))))
+    tag = hmac.new(key, b"mac" + MAGIC + nonce + body, hashlib.sha256).digest()
+    return MAGIC + nonce + body + tag
+
+
+def unseal(key: bytes, blob: bytes) -> bytes:
+    if len(blob) < len(MAGIC) + 16 + 32 or not blob.startswith(MAGIC):
+        raise ConnectorError("The stored key is damaged.")
+    nonce, body, tag = blob[3:19], blob[19:-32], blob[-32:]
+    if not hmac.compare_digest(tag, hmac.new(key, b"mac" + MAGIC + nonce + body, hashlib.sha256).digest()):
+        raise ConnectorError("The stored key does not match this account's key.")
+    return bytes(a ^ b for a, b in zip(body, _keystream(key, nonce, len(body))))
+
+
+class LinuxProtector:
+    """Encrypts secrets with a per-user master key.
+
+    The key comes from the desktop keyring (Secret Service) when `keyring` can reach one, otherwise from a
+    0600 file next to the config. This keeps secrets out of casual view (backups, screen shares, a stray
+    `cat`); it cannot stop other software running as the same user, and the Settings text says so.
+    """
+
+    def __init__(self, key_file: Path | None = None, use_keyring: bool = True, keyring_module=None):
+        self.key_file = Path(key_file) if key_file else osinfo.config_dir() / "master.key"
+        self.use_keyring, self._keyring, self._key = use_keyring, keyring_module, None
+        self.backend = ""
+
+    @property
+    def available(self) -> bool:
+        return osinfo.IS_LINUX or self._keyring is not None or self.key_file.parent.exists()
+
+    def _keyring_backend(self):
+        if not self.use_keyring:
+            return None
+        module = self._keyring
+        if module is None:
+            try:
+                import keyring as module
+                from keyring.backends import fail
+                if isinstance(module.get_keyring(), fail.Keyring):
+                    return None
+            except Exception:
+                return None
+        return module
+
+    def _master(self) -> bytes:
+        if self._key:
+            return self._key
+        module = self._keyring_backend()
+        if module is not None:
+            try:
+                stored = module.get_password(KEYRING_SERVICE, KEYRING_USER)
+                if not stored:
+                    stored = base64.b64encode(os.urandom(32)).decode()
+                    module.set_password(KEYRING_SERVICE, KEYRING_USER, stored)
+                self._key, self.backend = base64.b64decode(stored), "the desktop keyring"
+                return self._key
+            except Exception:
+                pass            # locked or unavailable keyring: fall back to the private key file
+        self._key, self.backend = self._file_key(), "a private key file (0600)"
+        return self._key
+
+    def _file_key(self) -> bytes:
+        try:
+            raw = self.key_file.read_bytes()
+            if len(raw) == 32:
+                return raw
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise ConnectorError(f"The key file could not be read: {exc.strerror or exc}") from exc
+        try:
+            self.key_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            descriptor = os.open(self.key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(key := os.urandom(32))
+            return key
+        except FileExistsError:
+            return self._file_key()
+        except OSError as exc:
+            raise ConnectorError(f"The key file could not be created: {exc.strerror or exc}") from exc
+
+    def protect(self, data: bytes) -> bytes:
+        return seal(self._master(), data)
+
+    def unprotect(self, data: bytes) -> bytes:
+        return unseal(self._master(), data)
+
+
+def default_protector():
+    return LinuxProtector() if osinfo.IS_LINUX else DpapiProtector()
+
+
 def config_path() -> Path:
-    base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
-    return Path(base) / "NetGit" / "config.json"
+    return osinfo.config_dir() / "config.json"
+
+
+def private_dir(path: Path) -> None:
+    """Create a config directory that only this user can enter (0700 on Linux)."""
+    path.mkdir(parents=True, exist_ok=True)
+    if not IS_WINDOWS:
+        try:
+            if path.stat().st_mode & 0o077:
+                os.chmod(path, 0o700)
+        except OSError:
+            pass
 
 
 class ConfigStore:
     def __init__(self, path: Path | None = None, protector=None):
         self.path = Path(path) if path else config_path()
-        self.protector = protector or DpapiProtector()
+        self.protector = protector or default_protector()
         self.warning = ""
         self._secrets: dict[str, str] = {}      # name -> base64 ciphertext
         self._settings = dict(DEFAULTS)
@@ -122,6 +244,13 @@ class ConfigStore:
     def load(self) -> None:
         if not self.path.is_file():
             return
+        if not IS_WINDOWS:
+            try:
+                if self.path.stat().st_mode & 0o077:
+                    os.chmod(self.path, 0o600)       # an older or hand-edited file: lock it down
+                private_dir(self.path.parent)
+            except OSError:
+                pass
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             secrets = {k: str(v) for k, v in data.get("secrets", {}).items() if k in SECRETS}
@@ -140,9 +269,11 @@ class ConfigStore:
     def save(self) -> None:
         content = json.dumps({"version": 1, "secrets": self._secrets, "settings": self._settings}, indent=2)
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            handle, temporary = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
+            private_dir(self.path.parent)
+            handle, temporary = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")     # created 0600
             with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                if not IS_WINDOWS:
+                    os.fchmod(stream.fileno(), 0o600)
                 stream.write(content)
             os.replace(temporary, self.path)
         except OSError as exc:
@@ -159,7 +290,7 @@ class ConfigStore:
         try:
             return self.protector.unprotect(base64.b64decode(stored)).decode("utf-8")
         except (ValueError, ConnectorError) as exc:
-            raise ConnectorError("A saved key cannot be decrypted by this Windows account. "
+            raise ConnectorError("A saved key cannot be decrypted by this user account. "
                                  "Remove it and enter it again.") from exc
 
     def update(self, secrets: dict | None = None, settings: dict | None = None) -> None:
@@ -320,7 +451,35 @@ def external_peers(data: dict) -> list[Peer]:
     return sorted(peers.values(), key=lambda p: (-p.count, p.ip))
 
 
+def parse_ss(text: str) -> list[dict]:
+    """Established TCP connections from `ss -H -t -n -p state established`."""
+    out = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        peer = parts[3]
+        host, _, port = peer.rpartition(":")
+        process = ""
+        if len(parts) > 4:
+            match = re.search(r'\(\("([^"]+)"', parts[4])
+            process = match.group(1) if match else ""
+        if port.isdigit():
+            out.append({"remote": host.strip("[]").split("%")[0], "port": int(port), "process": process})
+    return out
+
+
 def collect_peers(runner) -> list[Peer]:
+    if getattr(runner, "platform", "Windows") == "Linux":
+        res = runner.run(["ss", "-H", "-t", "-n", "-p", "state", "established"], timeout=15)
+        if not res.ran:
+            raise CollectionError(res.error or "ss did not run")
+        neigh = runner.run(["ip", "-j", "neigh", "show"], timeout=10)
+        try:
+            neighbors = [row.get("dst", "") for row in json.loads(neigh.stdout or "[]")]
+        except ValueError:
+            neighbors = []
+        return external_peers({"connections": parse_ss(res.stdout), "neighbors": neighbors})
     return external_peers(runner.ps_json(CONNECTIONS_SCRIPT, timeout=30))
 
 

@@ -93,6 +93,9 @@ class Snapshot:
     @classmethod
     def collect(cls, runner) -> "Snapshot":
         try:
+            if getattr(runner, "platform", "Windows") == "Linux":
+                from . import linux_net
+                return cls.from_raw(linux_net.collect(runner))
             return cls.from_raw(runner.ps_json(SNAPSHOT_SCRIPT, timeout=45))
         except Exception as exc:  # recorded and surfaced by every dependent check
             return cls(errors=[f"snapshot: {exc}"])

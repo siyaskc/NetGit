@@ -8,6 +8,7 @@ import threading
 
 import customtkinter as ctk
 
+from core import osinfo
 from core.connectors import ConfigStore, ConnectorError, Http
 from core.runner import IS_WINDOWS, Runner
 from core.scanner import Scanner
@@ -41,13 +42,8 @@ def resource_path(*parts: str) -> str:
 
 
 def is_elevated() -> bool | None:
-    if not IS_WINDOWS:
-        return None
-    try:
-        import ctypes
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except (AttributeError, OSError):
-        return None
+    """Administrator on Windows, root on Linux; None when it cannot be told."""
+    return osinfo.is_admin()
 
 
 class NetGitApp(ctk.CTk):

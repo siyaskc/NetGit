@@ -133,7 +133,8 @@ def ports(ctx: Context):
         return result(status, f"Outbound TCP failing on port(s): {', '.join(map(str, blocked))}.",
                       details=details, facts=facts,
                       recommendation="Check local and perimeter firewall rules and that the target is online.",
-                      fix_command=f"Test-NetConnection {first} -Port {blocked[0]}")
+                      fix_command=ctx.pick(f"Test-NetConnection {first} -Port {blocked[0]}",
+                                           f"nc -vz {first} {blocked[0]}"))
     if any(o["state"] == "dns_error" for o in outcomes.values()):
         return result(Status.WARN, "Some port targets did not resolve (DNS).", details=details, facts=facts)
     return result(Status.PASS, f"Outbound TCP works on tested port(s): {', '.join(map(str, tested))}.",
@@ -211,8 +212,9 @@ def uptime_reboot(ctx: Context):
 
 
 CHECKS = [
-    CheckSpec("firewall", "Windows Firewall Profile", Layer.OS, firewall),
-    CheckSpec("services", "Critical Windows Services", Layer.OS, services),
+    CheckSpec("firewall", "Windows Firewall Profile", Layer.OS, firewall, linux_title="Host Firewall"),
+    CheckSpec("services", "Critical Windows Services", Layer.OS, services,
+              linux_title="Critical Network Services"),
     CheckSpec("ports", "Outbound TCP Ports", Layer.OS, ports),
     CheckSpec("uptime", "System Uptime & Pending Reboot", Layer.OS, uptime_reboot,
               needs_snapshot=False),

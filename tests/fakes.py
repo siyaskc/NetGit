@@ -28,6 +28,8 @@ def reply(host, ms=3):
 
 
 class FakeRunner(Runner):
+    platform = "Windows"
+
     def __init__(self):
         self.snapshot = copy.deepcopy(BASE)
         self.dead_ping: set = set()
@@ -156,3 +158,110 @@ def fake_engines():
     return Engines(arp=lambda ip: "AA-BB-CC-00-00-" + ip.rsplit(".", 1)[1].zfill(2)[-2:] if ip in lan else "",
                    probe=probe, namer=lambda ip: "", shake=unreachable, ask=lambda *a, **k: None,
                    get=unreachable, latency_samples=3, latency_interval=0.01)
+
+
+LINUX_ADDR = [
+    {"ifindex": 1, "ifname": "lo", "flags": ["LOOPBACK", "UP", "LOWER_UP"], "mtu": 65536, "operstate": "UNKNOWN",
+     "address": "00:00:00:00:00:00", "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8,
+                                                     "scope": "host"}]},
+    {"ifindex": 2, "ifname": "eth0", "flags": ["BROADCAST", "MULTICAST", "UP", "LOWER_UP"], "mtu": 1500,
+     "operstate": "UP", "address": "3c:52:82:11:22:33",
+     "addr_info": [{"family": "inet", "local": "192.168.10.57", "prefixlen": 24, "scope": "global",
+                    "dynamic": True},
+                   {"family": "inet6", "local": "fe80::1", "prefixlen": 64, "scope": "link"}]},
+    {"ifindex": 3, "ifname": "docker0", "flags": ["BROADCAST", "UP"], "mtu": 1500, "operstate": "DOWN",
+     "address": "02:42:aa:bb:cc:dd", "addr_info": [{"family": "inet", "local": "172.17.0.1", "prefixlen": 16,
+                                                     "scope": "global"}]},
+]
+LINUX_ROUTES = [{"dst": "default", "gateway": "192.168.10.1", "dev": "eth0", "protocol": "dhcp", "metric": 100},
+                {"dst": "192.168.10.0/24", "dev": "eth0", "protocol": "kernel", "scope": "link"}]
+LINUX_FILES = {
+    "/sys/class/net/eth0/operstate": "up\n", "/sys/class/net/eth0/carrier": "1\n",
+    "/sys/class/net/eth0/speed": "1000\n", "/sys/class/net/eth0/duplex": "full\n",
+    "/sys/class/net/eth0/device/uevent": "DRIVER=e1000e\nPCI_CLASS=20000\n",
+    "/proc/net/wireless": "Inter-| sta-|   Quality\n face | tus | link\n",
+    "/etc/resolv.conf": "nameserver 192.168.10.10\nnameserver 192.168.10.11\n",
+    "/etc/os-release": 'PRETTY_NAME="Kali GNU/Linux Rolling"\nNAME="Kali GNU/Linux"\n',
+    "/proc/sys/kernel/hostname": "kali-lab\n", "/etc/hosts": "127.0.0.1 localhost\n127.0.1.1 kali-lab\n"
+                                                              "::1 ip6-localhost ip6-loopback\n",
+    "/proc/uptime": "108000.12 400000.00\n",
+}
+
+
+def linux_reply(host, ms="0.512"):
+    return f"64 bytes from {host}: icmp_seq=1 ttl=64 time={ms} ms\n"
+
+
+class FakeLinuxRunner(Runner):
+    """A fake Kali/Ubuntu machine. Commands are matched on their first words, like a tiny shell."""
+    platform = "Linux"
+
+    def __init__(self):
+        self.addr = copy.deepcopy(LINUX_ADDR)
+        self.routes = copy.deepcopy(LINUX_ROUTES)
+        self.files = dict(LINUX_FILES)
+        self.dead_ping: set = set()
+        self.dead_dns: set = set()
+        self.system_dns = True
+        self.tcp = "open"
+        self.offset = 0.01
+        self.env = {"USER": "kali"}
+        self.active_units = {"NetworkManager", "systemd-resolved", "ufw"}
+        self.commands: list = []
+        self.neigh = [{"dst": "192.168.10.1", "lladdr": "aa:bb:cc:00:00:01", "state": ["REACHABLE"]}]
+        self.journal = ""
+
+    def run(self, args, timeout=20, encoding=None):
+        self.commands.append(args)
+        exe, rest = args[0], args[1:]
+        if exe == "ip":
+            if "neigh" in rest:
+                return CmdResult(0, json.dumps(self.neigh))
+            if "addr" in rest:
+                return CmdResult(0, json.dumps(self.addr))
+            if "-6" in rest:
+                return CmdResult(0, "[]")
+            return CmdResult(0, json.dumps(self.routes))
+        if exe == "ping":
+            target, count = args[-1], int(args[args.index("-c") + 1])
+            too_big = "-s" in args and int(args[args.index("-s") + 1]) > 1472
+            if target in self.dead_ping or too_big:
+                return CmdResult(1, f"--- {target} ping statistics ---\n{count} packets transmitted, 0 received\n")
+            return CmdResult(0, linux_reply(target) * count)
+        if exe == "traceroute":
+            return CmdResult(0, "traceroute to 8.8.8.8, 5 hops max\n 1  192.168.10.1  0.512 ms\n"
+                                " 2  100.64.0.1  8.1 ms\n")
+        if exe == "uname":
+            return CmdResult(0, "6.12.0-kali1-amd64\n")
+        if exe == "systemctl":
+            return CmdResult(0 if args[-1] in self.active_units else 3,
+                             "active\n" if args[-1] in self.active_units else "inactive\n")
+        if exe == "journalctl":
+            return CmdResult(0, self.journal)
+        if exe in ("gsettings", "nmcli", "iw"):
+            return CmdResult(1, "", error="")
+        return CmdResult(1, "", error=f"{exe} is not installed")
+
+    def read_text(self, path):
+        if path not in self.files:
+            raise FileNotFoundError(path)
+        return self.files[path]
+
+    def hosts_path(self):
+        return "/etc/hosts"
+
+    def tcp_probe(self, host, port, timeout=3.0):
+        return self.tcp
+
+    def resolve(self, name):
+        return (["23.1.2.3"], "") if self.system_dns else ([], "failed")
+
+    def dns_query(self, server, name, timeout=2.5):
+        from core.dnswire import Reply
+        return None if server in self.dead_dns else Reply(0, ["23.1.2.3"])
+
+    def ntp_offsets(self, server, samples=3):
+        return [self.offset] * samples
+
+    def env_vars(self):
+        return dict(self.env)

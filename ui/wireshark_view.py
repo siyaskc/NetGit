@@ -42,7 +42,7 @@ class WiresharkView(View):
         buttons.grid(row=2, column=0, sticky="w", padx=12, pady=(8, 12))
         primary_button(buttons, "Open Download Page", lambda: open_unelevated(ws.DOWNLOAD_URL),
                        width=170).pack(side="left", padx=4)
-        secondary_button(buttons, "Copy winget Command", lambda: self._clipboard(ws.INSTALL_COMMAND),
+        secondary_button(buttons, "Copy Install Command", lambda: self._clipboard(ws.INSTALL_COMMAND),
                          width=170).pack(side="left", padx=4)
         secondary_button(buttons, "Re-detect", self.detect).pack(side="left", padx=4)
 
