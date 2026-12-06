@@ -15,6 +15,7 @@ CHECK_LABEL = "Check for updates"
 NAV = [
     ("DIAGNOSTICS", [("dashboard", "Dashboard"), ("scan", "Full 360\u00b0 Scan"),
                      ("watch", "Watch Mode"), ("compare", "Compare PCs")]),
+    ("ASSISTANT", [("assistant", "AI Assistant")]),
     ("TOOLS", [("nmap", "Nmap Scanner"), ("wireshark", "Wireshark / TShark"),
                ("connectors", "API Connectors")]),
     ("REPORTS", [("export", "Export & Reports")]),

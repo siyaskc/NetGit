@@ -56,7 +56,7 @@ class ConnectorsView(View):
         if self.store.warning:
             self.say("threats", self.store.warning, t.WARN[1])
         elif not self.store.can_store:
-            self.say("threats", "Keys can only be saved on Windows (DPAPI encryption).", t.WARN[1])
+            self.say("threats", "Keys cannot be saved on this system, so connectors are unavailable.", t.WARN[1])
         self.refresh()
 
     # -- layout
@@ -205,7 +205,7 @@ class ConnectorsView(View):
             self.entries[name].delete(0, "end")
         self.focus_set()
         self.refresh()
-        self.say(section, "Saved. Keys are encrypted for your Windows account.", t.PASS[1])
+        self.say(section, "Saved. Keys are encrypted for your account.", t.PASS[1])
         return True
 
     def _typed(self, name):

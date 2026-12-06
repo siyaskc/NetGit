@@ -42,6 +42,8 @@ def draw_icon(name: str, color: str) -> Image.Image:
         line(12, 3, 15, 6, 12, 9)
         line(15, 12.5, 3, 12.5)
         line(6, 9.5, 3, 12.5, 6, 15.5)
+    elif name == "assistant":      # a four-point sparkle
+        line(9, 1.5, 11, 7, 16.5, 9, 11, 11, 9, 16.5, 7, 11, 1.5, 9, 7, 7, 9, 1.5)
     elif name == "nmap":
         ring(9, 9, 5.5)
         dot(9, 9, 1.4)
