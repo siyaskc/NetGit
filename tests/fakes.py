@@ -131,6 +131,9 @@ class FakeHttp:
                 return code, b"{}"
         if "api.github.com" in url:
             return (200, json.dumps(self.release).encode()) if self.release else (404, b"{}")
+        if "generativelanguage" in url:
+            return 200, json.dumps({"candidates": [{"content": {"parts": [
+                {"text": "Your DNS server <PRIVATE-IP-1> is not answering."}]}}]}).encode()
         bad = any(url.endswith(ip) for ip in self.bad)
         if "abuseipdb" in url:
             return 200, json.dumps({"data": {"abuseConfidenceScore": 97 if bad else 0,

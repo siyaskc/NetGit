@@ -51,6 +51,37 @@ def run_scan(app):
     pump(app, lambda: not app.views["scan"].list.pending)
 
 
+def check_assistant(app, http) -> None:
+    """Offline answers come from the scan; cloud AI stays off until enabled and sends only masked text."""
+    view = app.views["assistant"]
+    app.show("assistant")
+    app.update()
+    view.ask("What's wrong with my network?")
+    text = view.transcript.get("1.0", "end")
+    assert "DNS" in text and "NetGit (offline)" in text, text
+    before = len(http.calls)
+    view.set_mode("Cloud AI")                        # refused: not enabled yet
+    assert view.mode.get() == "Offline agent" and len(http.calls) == before
+    view.confirm = lambda *a: True
+    view.entries["ai_key"].insert(0, "AIzaSyExampleKey1234567890")
+    view.toggles["ai_notice_ack"].set(True)
+    view.toggles["ai_cloud"].set(True)
+    view.save()
+    assert app.store.setting("ai_cloud") and app.store.has("ai_key")
+    view.set_mode("Cloud AI")
+    assert view.mode.get() == "Cloud AI"
+    view.preview()
+    assert "<PRIVATE-IP-" in view.transcript.get("1.0", "end")
+    view.ask("Why can 192.168.10.57 not resolve names?")
+    pump(app, lambda: view.job == 0)
+    sent = http.calls[-1][3].decode()
+    assert "generativelanguage" in http.calls[-1][1] and "192.168.10.57" not in sent, sent
+    assert "NetGit (cloud AI)" in view.transcript.get("1.0", "end")
+    view.remove()
+    assert not app.store.setting("ai_cloud") and not app.store.has("ai_key")
+    del http.calls[before:]                 # later pages count requests, so leave none behind
+
+
 def check_profiles(app) -> None:
     """Pills tick boxes, the sweep needs consent, engines report, sections fold and Export works."""
     scan = app.views["scan"]
@@ -299,9 +330,10 @@ def main() -> int:
         scan._render()
         pump(app, lambda: not feed.pending)
     check_profiles(app)
+    check_assistant(app, http)
     scroll_benchmark(app, feed)
 
-    for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "connectors", "export", "scan"):
+    for name in ("dashboard", "watch", "compare", "assistant", "nmap", "wireshark", "connectors", "export", "scan"):
         app.show(name)
         app.update()
     app.show("watch")

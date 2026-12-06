@@ -71,11 +71,28 @@ def default_target(local_ip: str, local_subnet: str) -> str:
         return ""
 
 
+def parse_proc_arp(text: str, ip: str) -> str:
+    """Look an address up in /proc/net/arp text (the kernel's neighbour cache)."""
+    for line in text.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 4 and parts[0] == ip and parts[2] != "0x0" and parts[3] != "00:00:00:00:00:00":
+            return parts[3].upper().replace(":", "-")
+    return ""
+
+
+def linux_arp_lookup(ip: str) -> str:
+    try:
+        with open("/proc/net/arp", encoding="ascii", errors="replace") as handle:
+            return parse_proc_arp(handle.read(), ip)
+    except OSError:
+        return ""
+
+
 # -- probes --------------------------------------------------------------------
 def arp_lookup(ip: str) -> str:
-    """MAC address of a host on the local segment, or ''. Windows only."""
+    """MAC address of a host on the local segment, or ''."""
     if not IS_WINDOWS:
-        return ""
+        return linux_arp_lookup(ip)
     import ctypes
     iphlpapi = ctypes.WinDLL("iphlpapi")
     send = iphlpapi.SendARP

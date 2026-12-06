@@ -31,9 +31,12 @@ from .models import CheckResult, Status
 from .runner import IS_WINDOWS, CollectionError
 from .snapshot import as_list
 
-SECRETS = ("abuseipdb_key", "virustotal_key", "webhook_url", "supabase_key")
+SECRETS = ("abuseipdb_key", "virustotal_key", "webhook_url", "supabase_key", "ai_key")
 DEFAULTS = {"supabase_url": "", "alert_auto": False, "alert_anonymize": False,
-            "sync_auto": False, "sync_anonymize": True, "update_check": True}
+            "sync_auto": False, "sync_anonymize": True, "update_check": True,
+            # the cloud assistant is off until the engineer opts in and accepts the privacy notice
+            "ai_cloud": False, "ai_notice_ack": False, "ai_provider": "gemini", "ai_model": "gemini-2.5-flash",
+            "ai_endpoint": ""}
 MAX_LOOKUPS = 20
 SUPABASE_TABLE = "netgit_reports"
 LAYER = "Threat intelligence"

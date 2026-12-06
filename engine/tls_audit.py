@@ -129,7 +129,7 @@ def _connect(host: str, port: int, context: ssl.SSLContext, timeout: float) -> t
 
 
 def handshake(host: str, port: int = 443, timeout: float = 8, context: ssl.SSLContext | None = None) -> Handshake:
-    """Verifies against the Windows trust store. Raises OSError if the host cannot be reached."""
+    """Verifies against the operating system's trust store. Raises OSError if the host cannot be reached."""
     verified = context or ssl.create_default_context()
     try:
         der, protocol = _connect(host, port, verified, timeout)
@@ -217,8 +217,9 @@ def judge(host: str, port: int, shake: Handshake, public_target: bool, now: date
                         "Deploy the inspection CA certificate to this PC (Group Policy or MDM), or exempt the site.")
         if cert and is_public_issuer(cert) and shake.verify_code in (20, 21):
             return make(Status.WARN, "The chain of a public certificate could not be completed.",
-                        "Windows may not have downloaded this root yet, or the server omits an intermediate. "
-                        "Open the site in Edge, then rescan.")
+                        "This PC may not have downloaded this root yet, or the server omits an intermediate. "
+                        "Open the site in a browser (Windows) or update the ca-certificates package (Linux), "
+                        "then rescan.")
         if shake.verify_code < 0:
             return make(Status.FAIL, "A secure connection could not be negotiated.",
                         "Check for a firewall blocking TLS, or a server limited to obsolete protocols.")

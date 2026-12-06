@@ -68,6 +68,7 @@ def run_check(spec: CheckSpec, ctx: Context) -> CheckResult:
             outcome = CheckResult(Status.SKIP, f"Check could not complete: {exc}")
     outcome.check_id, outcome.layer = spec.check_id, spec.layer.value
     outcome.title = spec.title_for(ctx.platform)
+    outcome.facts = {**outcome.facts, "platform": ctx.platform}
     outcome.duration_ms = int((time.monotonic() - start) * 1000)
     return outcome
 
