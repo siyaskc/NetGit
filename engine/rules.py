@@ -235,6 +235,30 @@ def hosts_hijack(f: Facts):
                      ["hosts"], "Medium", f.command("hosts"))
 
 
+def dns_tampering(f: Facts):
+    if not f.get("dns_integrity", "tampered", False):
+        return None
+    return Diagnosis("dns_tampering", Severity.HIGH, "DNS answers altered",
+                     "DNS answers for well-known names are being altered, so traffic may be sent somewhere else",
+                     ["Compare the configured DNS servers with what your network should hand out.",
+                      "Check the router's DNS settings and scan this PC for DNS-changing malware.",
+                      "Avoid signing in to sensitive services until the source is identified."],
+                     ["dns_integrity"], fix_command=f.command("dns_integrity"))
+
+
+def untrusted_https(f: Facts):
+    bad = [r for r in f.results.values()
+           if r.check_id.startswith("tls_") and r.status is Status.FAIL and r.facts.get("public_target")]
+    if not bad:
+        return None
+    return Diagnosis("untrusted_https", Severity.HIGH, "HTTPS certificate failure on a public site",
+                     f"a public website failed certificate validation ({bad[0].summary.rstrip('.')})",
+                     ["Check this PC's date and time first.",
+                      "Identify who issued the certificate (see the certificate result).",
+                      "If inspection is company policy, deploy its CA certificate; if not, treat it as interception."],
+                     [r.check_id for r in bad], fix_command=bad[0].fix_command)
+
+
 def simple(rule_id, check_id, severity, title, cause_fn, steps, confidence="High"):
     """Rule for a self-contained finding."""
     def rule(f: Facts):
@@ -320,7 +344,8 @@ def pending_reboot(f: Facts):
 
 RULES = [
     link_down, dhcp_failure, ip_conflict, bad_ip_config, gateway_down, upstream_down, dns_failure,
-    proxy_broken, hosts_hijack, pending_reboot,
+    proxy_broken, hosts_hijack,
+    dns_tampering, untrusted_https, pending_reboot,
     simple("services", "services", Severity.HIGH, "Stopped network services", _services,
            ["Review services.msc and start the listed services.", "Check what disabled them."]),
     simple("link_speed", "link_speed", Severity.MEDIUM, "Slow or mismatched link", _duplex,

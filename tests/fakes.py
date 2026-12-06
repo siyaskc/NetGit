@@ -138,3 +138,21 @@ class FakeHttp:
             stats = {"malicious": 9 if bad else 0, "suspicious": 0, "harmless": 60, "undetected": 25}
             return 200, json.dumps({"data": {"attributes": {"last_analysis_stats": stats}}}).encode()
         return (201 if "supabase" in url else 200), b""
+
+
+def fake_engines():
+    """The optional scan engines against a simulated LAN, with the outside world unreachable."""
+    from engine.scan_plan import Engines
+    lan = {"192.168.10.1": {23, 80}, "192.168.10.10": {53, 445}}
+
+    def probe(ip, port, timeout=0.7):
+        if ip not in lan:
+            return "filtered"
+        return "open" if port in lan[ip] else "closed"
+
+    def unreachable(*args, **kwargs):
+        raise OSError("offline")
+
+    return Engines(arp=lambda ip: "AA-BB-CC-00-00-" + ip.rsplit(".", 1)[1].zfill(2)[-2:] if ip in lan else "",
+                   probe=probe, namer=lambda ip: "", shake=unreachable, ask=lambda *a, **k: None,
+                   get=unreachable, latency_samples=3, latency_interval=0.01)

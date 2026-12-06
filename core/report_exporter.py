@@ -19,7 +19,7 @@ COLORS = {"PASS": ("#DCFCE7", "#166534"), "WARN": ("#FEF3C7", "#92400E"), "FAIL"
 LABELS = {"PASS": "Pass", "WARN": "Warn", "FAIL": "Fail", "INFO": "Info", "SKIP": "Skipped"}
 VERDICTS = {"healthy": ("Healthy", "PASS"), "attention": ("Needs attention", "WARN"),
             "degraded": ("Degraded", "WARN"), "critical": ("Critical", "FAIL"),
-            "inconclusive": ("Inconclusive", "SKIP")}
+            "inconclusive": ("Inconclusive", "SKIP"), "scoped": ("No issues in scope", "INFO")}
 SYSTEM_FIELDS = (("hostname", "Hostname"), ("os", "Operating system"), ("adapter", "Active adapter"),
                  ("local_ip", "Local IP"))
 MAX_DETAILS = 200
@@ -38,6 +38,12 @@ def _facts(payload: dict) -> list[tuple[str, str]]:
     rows += [("Generated", f"{payload.get('generated', '')}  ({payload.get('duration_s', 0)} s)"),
              ("Anonymized", "Yes" if payload.get("anonymized") else "No")]
     return rows
+
+
+def _scope(payload: dict) -> str:
+    """Says which modules ran, so a partial scan is never mistaken for a full one."""
+    modules = payload.get("profile") or []
+    return "Modules scanned: " + ", ".join(modules) if modules else ""
 
 
 def _layers(results: list[dict]) -> dict[str, list[dict]]:
@@ -119,7 +125,10 @@ def render_html(payload: dict) -> str:
            f'<div class="muted">NetGit v{e(payload.get("app_version", ""))} &middot; read-only diagnostics</div>'
            "</div></header>", '<div class="card system">']
     out += [f'<div><span class="muted">{e(label)}</span><b>{e(value)}</b></div>' for label, value in _facts(payload)]
-    out.append('</div><div class="tiles">')
+    out.append("</div>")
+    if _scope(payload):
+        out.append(f'<p class="muted">{e(_scope(payload))}</p>')
+    out.append('<div class="tiles">')
     out += [f'<div class="card tile">{_badge(s)}<strong>{int(counts.get(s, 0))}</strong></div>' for s in STATUS_ORDER]
     out.append("</div>")
     if payload.get("cancelled"):
@@ -274,6 +283,8 @@ def render_pdf(payload: dict) -> bytes:
     story.append(table([[p(a, small), p(b, strong), p(c, small), p(d, strong)]
                         for (a, b), (c, d) in zip(facts[0::2], facts[1::2])],
                        [26 * mm, width / 2 - 26 * mm] * 2))
+    if _scope(payload):
+        story += [Spacer(1, 4), p(_scope(payload), small)]
     story.append(Spacer(1, 8))
     story.append(table([[status_cell(s) for s in STATUS_ORDER],
                         [Paragraph(str(int(counts.get(s, 0))), style("count", 15, bold, alignment=1))

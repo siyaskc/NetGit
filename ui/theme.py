@@ -30,7 +30,7 @@ SKIP = ("#F1F5F9", "#475569")
 STATUS = {"PASS": PASS, "WARN": WARN, "FAIL": FAIL, "INFO": INFO, "SKIP": SKIP}
 VERDICT = {"healthy": ("HEALTHY", PASS), "attention": ("NEEDS ATTENTION", WARN),
            "degraded": ("DEGRADED", WARN), "critical": ("CRITICAL", FAIL),
-           "inconclusive": ("INCONCLUSIVE", SKIP)}
+           "inconclusive": ("INCONCLUSIVE", SKIP), "scoped": ("NO ISSUES IN SCOPE", INFO)}
 
 _WIN = sys.platform == "win32"
 FAMILY = "Segoe UI" if _WIN else "DejaVu Sans"

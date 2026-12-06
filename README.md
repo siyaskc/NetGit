@@ -5,14 +5,14 @@ NetGit is read-only: it never changes system settings. Fix commands are shown fo
 
 ## Install
 
-1. Download `NetGit-Setup-v2.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
+1. Download `NetGit-Setup-v3.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
    (available after the Release workflow has run once, see below).
 2. Run it, read the License Agreement and Privacy Policy, and choose **I accept the agreement**.
 3. Start NetGit from the Start Menu or Desktop shortcut and approve the Windows administrator (UAC) prompt.
 
 Requires 64-bit Windows 10 or 11. The executables are not code-signed, so SmartScreen or antivirus
 software may warn about them. Uninstall from Settings > Apps.
-Installing 2.0 over 1.0 upgrades it in place.
+Installing 3.0 over an earlier version upgrades it in place.
 
 ## Updates
 
@@ -24,13 +24,33 @@ downloads or installs anything. Clear **Check at startup** in the sidebar to tur
 | Page | What it does |
 |---|---|
 | Dashboard | Status counts, AI summary and top findings |
-| Full 360° Scan | AI root-cause banner, prioritized solutions, expandable result cards, Copy Fix Command |
+| Full 360° Scan | Role-based profiles and modules, AI root-cause banner, collapsible result sections, Copy Fix Command, quick Export |
 | Watch Mode | Live ping, loss and jitter graphs with a drop/recovery log |
 | Compare PCs | Differences between a problem PC and a working one (JSON reports) |
 | Nmap Scanner | Host discovery, service versions, OS and vulnerability scripts; results table and CSV |
 | Wireshark / TShark | Timed capture with quick filters, plain-English findings, open or save the .pcap |
 | API Connectors | AbuseIPDB/VirusTotal checks, Slack/Teams alerts, optional Supabase sync |
 | Export & Reports | Executive PDF and printable HTML reports, TXT and JSON, anonymized by default |
+
+## Scan profiles
+
+Tick modules on the Full 360° Scan page, or use a preset. Only ticked modules run.
+
+| Module | Covers | IT Support (default) | Network Engineer | Security Audit |
+|---|---|:-:|:-:|:-:|
+| Physical, Adapter & Wi-Fi | adapter, speed/duplex, MAC randomization, Wi-Fi | ✓ | ✓ | |
+| IP, DHCP & Gateway | APIPA, DHCP/subnet, conflicts, gateway, internet, IPv6, outbound ports | ✓ | ✓ | |
+| DNS, Proxy & Hosts | DNS vs raw IP, proxy, hosts file, VPN | ✓ | ✓ | ✓ |
+| Windows Services & Time Sync | services, firewall profiles, uptime/reboot, NTP | ✓ | ✓ | |
+| Path-MTU & Hop Trace | MTU, 5-hop trace | | ✓ | |
+| VLAN & MAC Conflict Check | VLAN ID, ARP duplicates, MAC, IP conflicts | | ✓ | |
+| Live Latency & Jitter | 15 paced ping samples to gateway and internet | | ✓ | |
+| Built-in Port & LAN Sweep | ARP discovery and 12 common ports (asks for authorization) | | | ✓ |
+| SSL/TLS Certificate & DPI Inspection | certificate faults and SSL interception | | | ✓ |
+| HTTP/DNS Security & Firewall Audit | DNS tampering/hijacking, HTTP rewriting, web headers, firewall, ports | | | ✓ |
+
+**Select All** ticks everything. If the core connectivity tests were left out, NetGit reports
+"No issues in scope" and never calls the network healthy. Reports list the modules that ran.
 
 ### Checks
 
@@ -98,17 +118,19 @@ create policy "netgit insert only" on public.netgit_reports
   for insert to anon with check (true);
 ```
 
-## Built-in security engines (arriving in v3.0)
+## Built-in security engines
 
-These need no external tools. They are in the code and tested; the scan page controls that run them
-come with v3.0.
+These need no external tools.
 
 - `engine/builtin_scanner.py`: ARP discovery (Windows `SendARP`) and a threaded TCP sweep of ports
-  21, 22, 23, 25, 53, 80, 135, 139, 443, 445, 3389 and 8080. Private address ranges only.
+  21, 22, 23, 25, 53, 80, 135, 139, 443, 445, 3389 and 8080. Private address ranges only (/22 or smaller);
+  blank target means this PC's subnet.
 - `engine/tls_audit.py`: expired, self-signed, mismatched and untrusted certificates, and signs of
   firewall or antivirus SSL inspection.
 - `engine/http_dns_audit.py`: DNS answer tampering, NXDOMAIN hijacking, transparent DNS redirection,
   plain-HTTP rewriting, and security headers of websites you name.
+
+They are indicators for an engineer to follow up, not a penetration test or compliance audit.
 
 ## Run from source
 
@@ -129,7 +151,7 @@ If PowerShell blocks the activation script, run
 Command line:
 
 ```powershell
-python cli.py
+python cli.py                  # the 23 core checks
 python cli.py --save netgit-report-office.json --anonymize
 python cli.py --smb-host fileserver01 --rdp-host 192.168.1.20
 ```
@@ -153,7 +175,7 @@ Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer, then:
 ```powershell
 pip install -r requirements.txt
 python build.py              # dist\netgit.exe
-python build.py --installer  # also Output\NetGit-Setup-v2.0.exe
+python build.py --installer  # also Output\NetGit-Setup-v3.0.exe
 python build.py --icon-only  # assets\netgit.ico
 ```
 
@@ -182,9 +204,11 @@ Both GitHub workflows (**CI** and **Release**) run only when started by hand.
 app.py          desktop application
 build.py        icon generator, PyInstaller and installer build
 installer.iss   Inno Setup wizard
+core/profiles.py          scan modules and presets
 core/report_exporter.py   PDF and HTML executive reports
 core/updater.py           new-release check
 core/connectors.py        encrypted settings and external integrations
+engine/scan_plan.py       turns ticked modules into a scan
 engine/nmap_tool.py       Nmap detection, execution and parsing
 engine/wireshark_tool.py  packet capture and plain-English analysis
 core/           diagnostics, watch mode, export, anonymizer, report comparison

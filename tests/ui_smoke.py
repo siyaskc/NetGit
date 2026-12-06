@@ -10,7 +10,7 @@ from pathlib import Path
 from core.connectors import ConfigStore
 from engine.nmap_tool import ScanOutcome, parse_xml
 from engine.wireshark_tool import Interface, Tools, analyze_packets
-from tests.fakes import FakeHttp, FakeProtector, FakeRunner
+from tests.fakes import FakeHttp, FakeProtector, FakeRunner, fake_engines
 from tests.test_nmap import XML
 from ui.main_window import NetGitApp
 
@@ -42,6 +42,84 @@ def scroll_benchmark(app, feed) -> None:
     feed.scroller.wheel(3)
     pump(app, lambda: feed.scroller.target is None)
     assert feed.scroller.offset() > 100, (before, feed.scroller.offset())
+
+
+def run_scan(app):
+    app.report = None
+    app.start_scan()
+    pump(app, lambda: app.report is not None)
+    pump(app, lambda: not app.views["scan"].list.pending)
+
+
+def check_profiles(app) -> None:
+    """Pills tick boxes, the sweep needs consent, engines report, sections fold and Export works."""
+    scan = app.views["scan"]
+    card = scan.card
+    app.show("scan")
+    card.set_expanded(True)
+    app.update()
+    assert card.pills["it"].cget("fg_color") == card.pills["it"].cget("border_color")
+    card.pills["security"].invoke()
+    assert card.selected() == ["dns", "sweep", "tls", "audit"], card.selected()
+    app.update()
+    assert card.consent.winfo_ismapped()
+    app.report = None
+    app.start_scan()
+    assert not app.scanning and "authorization" in scan.status.cget("text")
+    card.authorized.set(True)
+    card.set_targets(True)
+    card.entries["sweep"].insert(0, "8.8.8.0/24")
+    app.start_scan()
+    assert not app.scanning and "private" in scan.status.cget("text")
+    card.entries["sweep"].delete(0, "end")
+    run_scan(app)
+    ids = {r.check_id for r in app.report.results}
+    assert {"lan_inventory", "lan_port_23", "tls_dpi", "dns_integrity", "firewall"} <= ids, ids
+    assert "gateway" not in ids and app.analysis.verdict != "healthy"
+    card.pills["all"].invoke()
+    assert len(card.selected()) == 10
+    card.authorized.set(True)
+    run_scan(app)
+    ids = [r.check_id for r in app.report.results]
+    assert "latency" in ids and len(ids) == len(set(ids))
+    layers = [r.layer for r in app.report.results]
+    assert len(scan.sections) == len(set(layers))
+    shown = len(scan.result_blocks)
+    app.update()
+    scan.list.set_hover(scan.result_blocks[0])
+    assert scan.result_blocks[0].hover
+    scan.list.set_hover(None)
+    scan.list.invoke(scan.sections[0], "toggle")
+    pump(app, lambda: not scan.list.pending)
+    assert len(scan.result_blocks) < shown and scan.sections[0].collapsed
+    scan.fold_button.invoke()
+    pump(app, lambda: not scan.list.pending)
+    assert not scan.result_blocks
+    scan.fold_button.invoke()
+    pump(app, lambda: not scan.list.pending)
+    assert len(scan.result_blocks) == shown
+
+    from ui.views import export as page
+    real = page.filedialog.asksaveasfilename
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            menu = scan.build_export_menu()
+            for index, name in enumerate(("q.pdf", "q.html", "q.txt")):
+                page.filedialog.asksaveasfilename = lambda name=name, **k: str(Path(folder) / name)
+                menu.invoke(index)
+                app.update()
+                assert (Path(folder) / name).stat().st_size > 500
+                assert "Saved anonymized" in scan.status.cget("text")
+            assert "192.168.10." not in (Path(folder) / "q.html").read_text(encoding="utf-8")
+    finally:
+        page.filedialog.asksaveasfilename = real
+
+    card.select([])
+    app.start_scan()
+    assert not app.scanning and "at least one" in scan.status.cget("text")
+    card.pills["it"].invoke()
+    run_scan(app)                      # the rest of the test expects the default profile
+    scan.filter.set("All")
 
 
 def check_nmap_page(app) -> None:
@@ -190,7 +268,7 @@ def main() -> int:
     folder = tempfile.TemporaryDirectory()       # never touch the real settings or the network
     http = FakeHttp()
     app = NetGitApp(runner=fake, store=ConfigStore(Path(folder.name) / "config.json", FakeProtector()),
-                    http=http)
+                    http=http, engines=fake_engines())
     app.report_callback_exception = lambda *exc: errors.append(exc)
     pump(app, lambda: app.info_ready)
     # let the delayed startup update check finish, so later request counts are exact
@@ -201,7 +279,8 @@ def main() -> int:
     scan = app.views["scan"]
     feed = scan.list
     pump(app, lambda: not feed.pending)
-    assert len(scan.result_blocks) == 23, len(scan.result_blocks)
+    assert len(scan.result_blocks) == 19, len(scan.result_blocks)      # IT Support is the default
+    assert not scan.card.expanded and scan.tools.winfo_ismapped()
     assert app.analysis.primary.rule_id == "dns_failure"
 
     block = next(b for b in scan.result_blocks if b.result.check_id == "dns")
@@ -219,6 +298,7 @@ def main() -> int:
         scan.filter.set(choice)
         scan._render()
         pump(app, lambda: not feed.pending)
+    check_profiles(app)
     scroll_benchmark(app, feed)
 
     for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "connectors", "export", "scan"):

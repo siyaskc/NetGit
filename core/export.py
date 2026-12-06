@@ -16,7 +16,7 @@ def build_payload(report, analysis=None, anonymize: bool = False) -> dict:
     payload = {
         "schema": SCHEMA, "app_version": __version__, "generated": report.started,
         "duration_s": report.duration_s, "anonymized": anonymize, "cancelled": report.cancelled,
-        "system": dict(report.system), "counts": report.counts(),
+        "system": dict(report.system), "counts": report.counts(), "profile": list(report.profile),
         "analysis": analysis.to_dict() if analysis else None,
         "results": [r.to_dict() for r in report.results],
     }
@@ -39,6 +39,9 @@ def render_text(payload: dict) -> str:
              f"Hostname  : {system.get('hostname')}", f"OS        : {system.get('os')}",
              f"Adapter   : {system.get('adapter')}", f"Local IP  : {system.get('local_ip')}",
              "Results   : " + "  ".join(f"{k} {v}" for k, v in payload["counts"].items())]
+    if payload.get("profile"):
+        lines.append(textwrap.fill("Modules   : " + ", ".join(payload["profile"]), 78,
+                                   subsequent_indent=" " * 12))
     if payload.get("cancelled"):
         lines.append("NOTE      : scan was cancelled; results are partial")
     analysis = payload.get("analysis")
