@@ -7,6 +7,7 @@ from .watch import WatchMonitor
 SAMPLES = 15
 INTERVAL = 0.5
 INTERNET = ("1.1.1.1", "8.8.8.8")
+GIVE_UP = 3          # samples without one reply before a target is dropped: each costs a full timeout
 
 
 def _line(stats) -> str:
@@ -20,6 +21,7 @@ def measure(runner, gateway: str, samples: int = SAMPLES, interval: float = INTE
             progress=lambda text, fraction: None, cancel=None) -> list[CheckResult]:
     targets = [t for t in (gateway, *INTERNET) if t]
     monitor = WatchMonitor(targets, runner)
+    everything = dict(monitor.stats)
     for number in range(samples):
         if cancel is not None and cancel.is_set():
             break
@@ -27,9 +29,15 @@ def measure(runner, gateway: str, samples: int = SAMPLES, interval: float = INTE
         live = "  ".join(f"{t} {s.recent[-1]} ms" if s.recent and s.recent[-1] is not None else f"{t} lost"
                          for t, s in monitor.stats.items())
         progress(f"Latency sample {number + 1}/{samples}: {live}", (number + 1) / samples)
+        if number + 1 >= GIVE_UP:
+            for target, item in list(monitor.stats.items()):
+                if item.avg_ms is None:
+                    del monitor.stats[target]
+            if not monitor.stats:
+                break
         if cancel is not None and number + 1 < samples:
             cancel.wait(interval)
-    stats = monitor.stats
+    stats = everything
     details = [_line(s) for s in stats.values() if s.sent]
     facts = {"targets": {t: {"loss_pct": s.loss_pct, "avg_ms": s.avg_ms, "jitter_ms": s.jitter_ms}
                          for t, s in stats.items()}}

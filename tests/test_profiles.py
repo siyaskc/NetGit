@@ -107,7 +107,11 @@ class Latency(unittest.TestCase):
         fake.dead_ping = {"192.168.10.1"}
         self.assertEqual(measure().status, Status.PASS)       # silence alone may just be filtered ping
         fake.dead_ping = {"192.168.10.1", "1.1.1.1", "8.8.8.8"}
-        self.assertEqual(measure().status, Status.SKIP)
+        fake.commands.clear()
+        result = latency.measure(fake, "192.168.10.1", samples=15, interval=0)[0]
+        self.assertEqual(result.status, Status.SKIP)
+        self.assertEqual(len(fake.commands), 3 * latency.GIVE_UP)    # silent targets are not waited on
+        self.assertEqual(len(result.details), 3)
 
 
 if __name__ == "__main__":
