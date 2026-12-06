@@ -11,7 +11,10 @@ BUTTON_H = 28
 
 
 class Block:
+    hoverable = False        # redrawn with a highlight while the pointer is over it
+
     def __init__(self):
+        self.hover = False
         self.y = 0.0
         self.height = 0.0
         self.tag = ""
@@ -52,13 +55,25 @@ class Block:
 
 
 class SectionBlock(Block):
-    def __init__(self, text: str):
+    """Group heading. With `on_toggle` it is a bar that folds its group away."""
+
+    def __init__(self, text: str, note: str = "", collapsed: bool = False, on_toggle=None):
         super().__init__()
-        self.text = text
+        self.text, self.note, self.collapsed = text, note, collapsed
+        self.hoverable = on_toggle is not None
+        self.on_toggle = on_toggle
 
     def draw(self, p, feed, width):
-        p.text(2, 10, self.text.upper(), 10, t.MUTED, "bold")
-        return 32
+        if not self.on_toggle:
+            p.text(2, 10, self.text.upper(), 10, t.MUTED, "bold")
+            return 32
+        fill = t.ACCENT_SOFT if self.hover else t.SUBTLE
+        p.box(0, 4, width, 30, 8, fill, under=t.BG)
+        p.text(18, 19, "\u25B8" if self.collapsed else "\u25BE", 11, t.MUTED, anchor="center")
+        p.text(34, 19, self.text.upper(), 10, t.ACCENT_HOVER if self.hover else t.TEXT_2, "bold", anchor="w")
+        p.text(width - 14, 19, self.note, 11, t.MUTED, anchor="e")
+        self.region(0, 4, width, 30, "toggle", self.on_toggle)
+        return 34 + CLOSED_PAD
 
 
 class NoticeBlock(Block):
@@ -74,6 +89,8 @@ class NoticeBlock(Block):
 
 class ResultBlock(Block):
     """One check: compact row that expands to details, advice and the fix command."""
+
+    hoverable = True
 
     def __init__(self, result, expanded: bool = False, copy_label: str = "Copy Fix Command",
                  caption: str = "", footer: str = ""):
@@ -111,7 +128,7 @@ class ResultBlock(Block):
             command_h = height_of(r.fix_command, 12, inner - 24, True) + 34 if r.fix_command else 0
             total += body + (command_h + 8 if command_h else 0) + 24
 
-        p.card(0, 0, width, total)
+        p.card(0, 0, width, total, border=t.ACCENT_BORDER if self.hover else t.BORDER)
         chevron = "\u25BE" if self.expanded else "\u25B8"
         p.text(20, head / 2, chevron, 12, t.MUTED, anchor="center")
         p.pill(36, head / 2 - 10, status, t.STATUS[status], width=52)

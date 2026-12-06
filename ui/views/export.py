@@ -83,27 +83,29 @@ class ExportView(View):
         self.clipboard_append(self.content)
         self._say("Text report copied to the clipboard.", t.PASS[1])
 
-    def save(self, extension: str):
+    def save(self, extension: str) -> bool | None:
+        """True if saved, False if it failed, None if nothing was attempted."""
         if not self.app.report:
-            return
+            return None
         path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=f".{extension}", initialfile=default_filename(extension),
+            parent=self.app, defaultextension=f".{extension}", initialfile=default_filename(extension),
             filetypes=[(f"{extension.upper()} report", f"*.{extension}")])
         if not path:
-            return
+            return None
         if not path.lower().endswith(f".{extension}"):
             path += f".{extension}"
         try:
             self.saved = save_report(path, self.app.report, self.app.analysis, self.anonymize.get())
         except Exception as exc:  # disk errors, a file open in a viewer, or a layout problem
             self._say(f"Could not export: {exc}", t.FAIL[1])
-            return
+            return False
         kind = "anonymized " if self.anonymize.get() else ""
         self._say(f"Saved {kind}{extension.upper()} report to {path}", t.PASS[1])
         if extension == "json":
             self.open_button.grid_remove()
         else:
             self.open_button.grid()
+        return True
 
     def open_last(self):
         if self.saved and self.saved.is_file():

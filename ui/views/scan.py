@@ -1,80 +1,122 @@
 from __future__ import annotations
 
+import tkinter
+
 import customtkinter as ctk
 
 from core.models import ScanOptions
 from core.netutil import is_valid_target
+from engine.scan_plan import Targets, build_plan
 
 from .. import theme as t
 from ..blocks import BannerBlock, NoticeBlock, ResultBlock, SectionBlock
-from ..widgets import Card, Progress, Segmented, entry, primary_button, secondary_button
+from ..profile_card import ProfileCard
+from ..widgets import Card, Progress, Segmented, primary_button, secondary_button
 from .base import View
 
 FILTERS = {"All": None, "Issues": ("FAIL", "WARN"), "Passed": ("PASS",), "Other": ("INFO", "SKIP")}
+EXPORTS = (("PDF report (.pdf)", "pdf"), ("HTML report (.html)", "html"), ("Text file (.txt)", "txt"))
+
+
+def section_note(results) -> str:
+    counts: dict[str, int] = {}
+    for item in results:
+        counts[item.status.value] = counts.get(item.status.value, 0) + 1
+    return "  ·  ".join(f"{counts[s]} {s.lower()}" for s in ("FAIL", "WARN", "PASS", "INFO", "SKIP")
+                             if s in counts)
 
 
 class ScanView(View):
-    title = "Full 360\u00b0 Scan"
-    subtitle = "Layer 1 to Layer 7 diagnostics with AI root-cause analysis"
+    title = "Full 360° Scan"
+    subtitle = "Choose a profile, then run Layer 1 to Layer 7 diagnostics with AI root-cause analysis"
 
     def __init__(self, master, app):
         super().__init__(master, app)
-        panel = Card(self)
-        panel.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 8))
-        panel.grid_columnconfigure(4, weight=1)
-        self.run_button = primary_button(panel, "Run Scan", app.start_scan, width=120)
-        self.run_button.grid(row=0, column=0, padx=(14, 6), pady=(12, 10))
-        self.cancel_button = secondary_button(panel, "Cancel", app.cancel_scan, width=76, state="disabled")
-        self.cancel_button.grid(row=0, column=1, padx=(0, 14), pady=(12, 10))
-        self.smb = entry(panel, "File server (TCP 445), optional", 220)
-        self.smb.grid(row=0, column=2, padx=4, pady=(12, 10))
-        self.rdp = entry(panel, "RDP host (TCP 3389), optional", 220)
-        self.rdp.grid(row=0, column=3, padx=4, pady=(12, 10))
-        self.progress = Progress(panel)
-        self.progress.grid(row=1, column=0, columnspan=5, sticky="ew", padx=14)
-        self.status = ctk.CTkLabel(panel, text="Ready.", font=t.font(11), text_color=t.MUTED, anchor="w",
-                                   height=18)
-        self.status.grid(row=2, column=0, columnspan=5, sticky="w", padx=14, pady=(4, 8))
+        self.card = ProfileCard(self)
+        self.card.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 8))
+        self.smb, self.rdp = self.card.entries["smb"], self.card.entries["rdp"]
 
-        self.filter = Segmented(self, FILTERS, command=lambda _: self._render(), width=80)
+        bar = Card(self)
+        bar.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 8))
+        bar.grid_columnconfigure(2, weight=1)
+        self.run_button = primary_button(bar, "Run Scan", app.start_scan, width=132)
+        self.run_button.grid(row=0, column=0, rowspan=2, padx=(14, 6), pady=10)
+        self.cancel_button = secondary_button(bar, "Cancel", app.cancel_scan, width=76, state="disabled")
+        self.cancel_button.grid(row=0, column=1, rowspan=2, padx=(0, 14), pady=10)
+        self.status = ctk.CTkLabel(bar, text="Ready.", font=t.font(11), text_color=t.MUTED, anchor="w",
+                                   height=18, width=10)
+        self.status.grid(row=0, column=2, sticky="sew", padx=(0, 14), pady=(10, 4))
+        self.progress = Progress(bar)
+        self.progress.grid(row=1, column=2, sticky="new", padx=(0, 14), pady=(0, 10))
+
+        self.tools = ctk.CTkFrame(self, fg_color="transparent")
+        self.tools.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 6))
+        self.tools.grid_columnconfigure(1, weight=1)
+        self.filter = Segmented(self.tools, FILTERS, command=lambda _: self._render(), width=74)
         self.filter.set("All")
-        self.filter.grid(row=2, column=0, sticky="w", padx=24, pady=(0, 6))
+        self.filter.grid(row=0, column=0, sticky="w")
+        self.fold_button = secondary_button(self.tools, "Collapse sections", self.toggle_all, width=132, height=30)
+        self.fold_button.grid(row=0, column=2, padx=(0, 8))
+        self.export_button = primary_button(self.tools, "Export  ▾", self.show_export_menu, width=108)
+        self.export_button.configure(height=30)
+        self.export_button.grid(row=0, column=3)
+        self.tools.grid_remove()                  # nothing to filter or export before the first scan
+        self.export_menu: tkinter.Menu | None = None
 
-        self.list = self.feed(3)
+        self.list = self.feed(4)
         self.result_blocks: list[ResultBlock] = []
+        self.sections: list[SectionBlock] = []
         self._expanded: set[str] = set()
+        self._closed: set[str] = set()
         self._target = 0.0
         self._animating = False
-        self._placeholder("Press Run Scan to start. Results appear here as expandable cards.")
+        self._placeholder("Pick a profile and press Run Scan. Results appear here as expandable cards.")
 
     def _placeholder(self, text):
-        self.result_blocks = []
+        self.result_blocks, self.sections = [], []
         self.list.set_blocks([NoticeBlock(text)])
 
-    def options(self) -> ScanOptions | None:
-        """Validated options, or None (with a message) if a target is invalid."""
-        values = {}
-        for key, box in (("smb_host", self.smb), ("rdp_host", self.rdp)):
-            text = box.get().strip()
+    def _refuse(self, message: str):
+        self.status.configure(text=message, text_color=t.FAIL[1])
+        return None
+
+    def plan(self):
+        """What to run, or None (with a message) if the selection or a target is not usable."""
+        card = self.card
+        for name in ("smb", "rdp"):
+            text = card.text(name)
             if text and not is_valid_target(text):
-                self.status.configure(text=f"'{text}' is not a valid host name or IP address.",
-                                      text_color=t.FAIL[1])
-                return None
-            values[key] = text
-        return ScanOptions(**values)
+                card.set_expanded(True)
+                card.set_targets(True)
+                return self._refuse(f"'{text}' is not a valid host name or IP address.")
+        if "sweep" in card.selected() and not card.authorized.get():
+            return self._refuse("Tick the authorization box to run the LAN sweep, or untick that module.")
+        try:
+            return build_plan(card.selected(), Targets(card.text("sweep"), card.text("tls"), card.text("sites")),
+                              ScanOptions(smb_host=card.text("smb"), rdp_host=card.text("rdp")), self.app.engines)
+        except ValueError as exc:
+            card.set_expanded(True)
+            if card.selected():
+                card.set_targets(True)
+            return self._refuse(str(exc))
 
     # -- scan lifecycle (called by the app on the Tk thread)
     def scan_started(self):
-        self.run_button.configure(state="disabled", text="Scanning\u2026")
+        self.run_button.configure(state="disabled", text="Scanning…")
         self.cancel_button.configure(state="normal")
-        self._placeholder("Running silent, read-only diagnostics\u2026")
+        self.card.set_targets(False)
+        self.card.set_expanded(False)             # give the results the room
+        self.tools.grid_remove()
+        self.status.configure(text="Starting…", text_color=t.MUTED)
+        self._placeholder("Running silent, read-only diagnostics…")
         self.progress.set(0)
         self._target = 0.02
         self._animate()
 
     def scan_progress(self, done, total, label):
         self._target = done / total
-        self.status.configure(text=f"{done}/{total}  \u00b7  {label}", text_color=t.MUTED)
+        label = label if len(label) <= 90 else label[:89] + "…"
+        self.status.configure(text=f"{done * 100 // total}%  ·  {label}", text_color=t.MUTED)
         self._animate()
 
     def _animate(self):
@@ -96,6 +138,8 @@ class ScanView(View):
         self.run_button.configure(state="normal", text="Run Scan")
         self.cancel_button.configure(state="disabled")
         self.status.configure(text=message, text_color=t.FAIL[1] if failed else t.MUTED)
+        if self.app.report:
+            self.tools.grid()
         if failed:
             self._placeholder("The scan did not complete.")
         else:
@@ -104,15 +148,27 @@ class ScanView(View):
 
     def note(self, message: str, failed: bool = False):
         """Appends the outcome of an automatic action to the status line."""
-        text = f"{self.status.cget('text')}  \u00b7  {message}"
+        text = f"{self.status.cget('text')}  ·  {message}"
         self.status.configure(text=text, **({"text_color": t.FAIL[1]} if failed else {}))
 
     def on_report(self):
         self._expanded = {r.check_id for r in self.app.report.results if r.status.value == "FAIL"}
+        self._closed = set()
         self.result_blocks = []
+        self.tools.grid()
         self._render()
 
-    def _render(self):
+    # -- sections
+    def toggle_section(self, layer: str):
+        self._closed.symmetric_difference_update({layer})
+        self._render(keep_position=True)
+
+    def toggle_all(self):
+        layers = {r.layer for r in self.app.report.results} if self.app.report else set()
+        self._closed = set() if layers <= self._closed else layers
+        self._render()
+
+    def _render(self, keep_position: bool = False):
         report = self.app.report
         if not report:
             return
@@ -122,16 +178,54 @@ class ScanView(View):
         wanted = FILTERS[self.filter.get()]
         shown = [r for r in report.results if not wanted or r.status.value in wanted]
         blocks = [BannerBlock(self.app.analysis, partial=report.cancelled)]
-        self.result_blocks = []
-        layer = None
+        self.result_blocks, self.sections = [], []
+        layers: dict[str, list] = {}
         for result in shown:
-            if result.layer != layer:
-                layer = result.layer
-                blocks.append(SectionBlock(layer))
-            block = ResultBlock(result, result.check_id in self._expanded)
-            blocks.append(block)
-            self.result_blocks.append(block)
+            layers.setdefault(result.layer, []).append(result)
+        for layer, results in layers.items():
+            closed = layer in self._closed
+            section = SectionBlock(layer, section_note(results), closed,
+                                   lambda name=layer: self.toggle_section(name))
+            blocks.append(section)
+            self.sections.append(section)
+            if closed:
+                continue
+            for result in results:
+                block = ResultBlock(result, result.check_id in self._expanded)
+                blocks.append(block)
+                self.result_blocks.append(block)
         if not shown:
             blocks.append(NoticeBlock("No results in this filter."))
-        self.list.set_blocks(blocks)
-        self.list.to_top()
+        everything = {r.layer for r in report.results}
+        self.fold_button.configure(text="Expand sections" if everything <= self._closed else "Collapse sections")
+        self.list.set_blocks(blocks, keep_position)
+        if not keep_position:
+            self.list.to_top()
+
+    # -- quick export
+    def build_export_menu(self) -> tkinter.Menu:
+        if self.export_menu is None:
+            menu = tkinter.Menu(self, tearoff=False, bg=t.SURFACE, fg=t.TEXT, activebackground=t.ACCENT_SOFT,
+                                activeforeground=t.ACCENT_HOVER, selectcolor=t.ACCENT, relief="flat",
+                                font=(t.FAMILY, 10))
+            for label, extension in EXPORTS:
+                menu.add_command(label=label, command=lambda e=extension: self.export(e))
+            menu.add_separator()
+            menu.add_checkbutton(label="Anonymize sensitive data", variable=self.app.views["export"].anonymize)
+            self.export_menu = menu
+        return self.export_menu
+
+    def show_export_menu(self):
+        menu, button = self.build_export_menu(), self.export_button
+        try:
+            right = button.winfo_rootx() + button.winfo_width()
+            menu.tk_popup(right - menu.winfo_reqwidth(), button.winfo_rooty() + button.winfo_height() + 2)
+        finally:
+            menu.grab_release()
+
+    def export(self, extension: str):
+        page = self.app.views["export"]
+        outcome = page.save(extension)
+        if outcome is None:
+            return              # the save dialog was closed
+        self.status.configure(text=page.message.cget("text"), text_color=t.PASS[1] if outcome else t.FAIL[1])

@@ -4,12 +4,14 @@ import tempfile
 from pathlib import Path
 
 from core import connectors as c
-from core import report_exporter
+from core import profiles, report_exporter
 from core.export import build_payload, render_text
 from core.runner import Runner
 from core.scanner import Scanner
+from core.snapshot import Snapshot
 from core.updater import check_for_update
 from engine import analyze, builtin_scanner, http_dns_audit, tls_audit
+from engine.scan_plan import Targets, build_plan
 
 
 def check_connectors() -> list[str]:
@@ -70,6 +72,21 @@ def check_security(report) -> list[str]:
     return errors
 
 
+def check_plan() -> list[str]:
+    """Every module through the real planner; the sweep is limited to this PC's own address."""
+    snapshot = Snapshot.collect(Runner())
+    plan = build_plan(profiles.BY_KEY, Targets(sweep=snapshot.local_ip, sites="github.com"))
+    report = Scanner().scan(plan.options, checks=plan.checks, stages=plan.stages, profile=plan.profile)
+    for item in report.results:
+        if item.layer == "Security Audit" or item.check_id == "latency":
+            print(f"[{item.status.value}] {item.title}: {item.summary}")
+    print(f"full plan: {len(report.results)} results in {report.duration_s} s, "
+          f"verdict {analyze(report.results, report.unselected).verdict}")
+    errors = [f"{r.check_id}: {r.summary}" for r in report.results
+              if r.summary.startswith("Check could not complete")]
+    return errors if report.get("lan_inventory") and report.get("latency") else errors + ["engine results missing"]
+
+
 def check_pdf(report, analysis) -> list[str]:
     try:
         data = report_exporter.render_pdf(build_payload(report, analysis, anonymize=True))
@@ -92,6 +109,7 @@ def main() -> int:
     errors += check_connectors()
     errors += check_security(report)
     errors += check_pdf(report, analysis)
+    errors += check_plan()
     for error in errors:
         print("SMOKE ERROR:", error)
     print(f"{len(report.results)} checks, {len(errors)} collector error(s)")

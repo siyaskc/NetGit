@@ -17,7 +17,7 @@ class View(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         heading = ctk.CTkFrame(self, fg_color="transparent")
         heading.grid(row=0, column=0, sticky="ew", padx=24, pady=(16, 10))
-        ctk.CTkLabel(heading, text=self.title, font=t.font(20, True), text_color=t.TEXT, height=26).pack(anchor="w")
+        ctk.CTkLabel(heading, text=self.title, font=t.font(21, True), text_color=t.TEXT, height=28).pack(anchor="w")
         ctk.CTkLabel(heading, text=self.subtitle, font=t.font(12), text_color=t.MUTED, height=18).pack(anchor="w")
 
     def on_show(self):

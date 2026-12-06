@@ -35,6 +35,7 @@ class Feed(ctk.CTkFrame):
         self.scroller = SmoothScroller(self.canvas, self._scale)
         self.blocks: list = []
         self.pending = False
+        self.hovered = None
         self._width = 0
         self._token = 0
         self._serial = 0
@@ -44,6 +45,7 @@ class Feed(ctk.CTkFrame):
             self.canvas.bind(sequence, lambda e: self.scroller.wheel(wheel_delta(e)))
         self.canvas.bind("<Button-1>", self._click)
         self.canvas.bind("<Motion>", self._motion)
+        self.canvas.bind("<Leave>", lambda _: self.set_hover(None))
 
     # -- public API
     def set_blocks(self, blocks: list, keep_position: bool = False) -> None:
@@ -57,9 +59,11 @@ class Feed(ctk.CTkFrame):
         self.canvas.delete("all")
         self.painter.reset(self._scale())
         self._width = self.canvas.winfo_width()
+        self.hovered = None
         for block in self.blocks:
             block.height = 0
             block.tag = ""
+            block.hover = False
         self.pending = True
         self._draw_batch(self._token, 0, TOP, offset)
 
@@ -93,6 +97,18 @@ class Feed(ctk.CTkFrame):
                 block.copied = ""
                 self.redraw(block)
         self.after(1600, restore)
+
+    def set_hover(self, block) -> None:
+        """Highlight one card; only it and the previous one are repainted."""
+        if block is not None and not block.hoverable:
+            block = None
+        if block is self.hovered:
+            return
+        previous, self.hovered = self.hovered, block
+        for item, state in ((previous, False), (block, True)):
+            if item is not None:
+                item.hover = state
+                self.redraw(item)
 
     def invoke(self, block, name: str) -> None:
         """Run a block's named click region (used by tests and keyboard shortcuts)."""
@@ -179,7 +195,12 @@ class Feed(ctk.CTkFrame):
         if action:
             action()
 
+    def _under(self, event):
+        y = self.canvas.canvasy(event.y) / self.painter.scale
+        return next((b for b in self.blocks if b.tag and b.y <= y < b.y + b.height), None)
+
     def _motion(self, event) -> None:
+        self.set_hover(self._under(event))
         cursor = "hand2" if self._hit(event) else ""
         if self.canvas.cget("cursor") != cursor:
             self.canvas.configure(cursor=cursor)
