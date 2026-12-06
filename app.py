@@ -66,6 +66,10 @@ def _can_export(report, analysis) -> bool:
 def main() -> int:
     if "--self-test" in sys.argv[1:]:
         return self_test()
+    from core import osinfo
+    if not osinfo.SUPPORTED:
+        print(osinfo.unsupported_message(), file=sys.stderr)
+        return 1
     try:
         from ui.main_window import NetGitApp
     except ImportError as exc:

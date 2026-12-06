@@ -8,6 +8,10 @@ from dataclasses import dataclass, field
 _HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62})(?:\.[A-Za-z0-9_-]{1,63})*\.?$")
 # 'time=14ms TTL=117' in English; the word and unit vary by Windows language.
 _REPLY_TIME_RE = re.compile(r"[=<]\s*(\d+)\s*[^\d\s=]{0,4}\s+TTL=", re.IGNORECASE)
+# Linux (iputils): '64 bytes from 8.8.8.8: icmp_seq=1 ttl=117 time=14.2 ms'
+_LINUX_REPLY_RE = re.compile(r"\bttl=\d+\s+time[=<]\s*(\d+(?:\.\d+)?)\s*ms", re.IGNORECASE)
+_LINUX_HOP_RE = re.compile(r"^\s*(\d{1,2})\??:?\s+(.*)$")
+_LINUX_TIME_RE = re.compile(r"(\d+(?:\.\d+)?)\s*ms\b")
 _IPV4_RE = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 _HOP_RE = re.compile(r"^\s*(\d{1,2})\s+(.*)$")
 _HOP_TIME_RE = re.compile(r"<?(\d+)\s*(?:ms|\u043c\u0441|\u6beb\u79d2)")
@@ -63,7 +67,7 @@ def is_locally_administered(mac: str) -> bool:
 class PingStats:
     target: str
     sent: int
-    times: list[int] = field(default_factory=list)
+    times: list[float] = field(default_factory=list)
 
     @property
     def received(self) -> int:
@@ -99,19 +103,42 @@ def parse_ping(output: str, target: str, sent: int) -> PingStats:
     return PingStats(target, sent, times[:sent])
 
 
+def parse_ping_linux(output: str, target: str, sent: int) -> PingStats:
+    times = [float(m.group(1)) for m in _LINUX_REPLY_RE.finditer(output)]
+    return PingStats(target, sent, times[:sent])
+
+
+def linux_ping_args(target: str, count: int, timeout_ms: int, size: int | None, dont_fragment: bool) -> list[str]:
+    args = ["ping", "-4", "-n", "-c", str(count), "-W", str(max(1, -(-timeout_ms // 1000))), "-i", "0.2"]
+    if dont_fragment:
+        args += ["-M", "do"]
+    if size is not None:
+        args += ["-s", str(size)]
+    return args + [target]
+
+
 def ping(runner, target: str, count: int = 4, timeout_ms: int = 1000,
          size: int | None = None, dont_fragment: bool = False) -> PingStats:
     if not is_valid_target(target):
         raise ValueError(f"invalid target: {target!r}")
-    args = ["ping.exe", "-4", "-n", str(count), "-w", str(timeout_ms)]
-    if dont_fragment:
-        args.append("-f")
-    if size is not None:
-        args += ["-l", str(size)]
-    args.append(target)
+    linux = getattr(runner, "platform", "Windows") == "Linux"
+    if linux:
+        args = linux_ping_args(target, count, timeout_ms, size, dont_fragment)
+    else:
+        args = ["ping.exe", "-4", "-n", str(count), "-w", str(timeout_ms)]
+        if dont_fragment:
+            args.append("-f")
+        if size is not None:
+            args += ["-l", str(size)]
+        args.append(target)
     res = runner.run(args, timeout=count * (timeout_ms / 1000 + 1.2) + 5)
     if res.error and not res.timed_out:
         raise RuntimeError(f"ping could not run: {res.error}")
+    if linux:
+        denied = re.search(r"operation not permitted|permission denied|socket", res.stderr, re.IGNORECASE)
+        if denied and not res.stdout.strip():
+            raise RuntimeError("ping is not allowed for this user (needs root or the ping capability)")
+        return parse_ping_linux(res.stdout, target, count)
     return parse_ping(res.stdout, target, count)
 
 
@@ -127,5 +154,24 @@ def parse_tracert(output: str) -> list[dict]:
         if not times and "*" not in rest:
             continue
         hops.append({"hop": number, "ip": ips[-1] if ips else None,
+                     "avg_ms": round(sum(times) / len(times), 1) if times else None})
+    return hops
+
+
+def parse_traceroute(output: str) -> list[dict]:
+    """Hops from Linux `traceroute -n` or `tracepath -n` output."""
+    hops = []
+    for line in output.splitlines():
+        match = _LINUX_HOP_RE.match(line)
+        if not match:
+            continue
+        number, rest = int(match.group(1)), match.group(2)
+        if "[LOCALHOST]" in rest or rest.startswith(("pmtu", "reached")):
+            continue
+        ips = _IPV4_RE.findall(rest)
+        times = [float(t) for t in _LINUX_TIME_RE.findall(rest)]
+        if not times and not ips and "*" not in rest and "no reply" not in rest:
+            continue
+        hops.append({"hop": number, "ip": ips[0] if ips else None,
                      "avg_ms": round(sum(times) / len(times), 1) if times else None})
     return hops

@@ -111,6 +111,8 @@ class Scenarios(unittest.TestCase):
 
     def test_no_data_is_never_healthy(self):
         class Dead(Runner):
+            platform = "Windows"
+
             def run(self, args, timeout=20, encoding=None):
                 return CmdResult(-1, "", error="not available")
 

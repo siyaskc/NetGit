@@ -60,13 +60,14 @@ def run_check(spec: CheckSpec, ctx: Context) -> CheckResult:
     start = time.monotonic()
     if spec.needs_snapshot and not ctx.snapshot.available:
         reason = next(iter(ctx.snapshot.errors), "no adapter data")
-        outcome = CheckResult(Status.SKIP, f"Windows network data unavailable ({reason}).")
+        outcome = CheckResult(Status.SKIP, f"Network data unavailable ({reason}).")
     else:
         try:
             outcome = spec.func(ctx)
         except Exception as exc:  # one broken check must never stop the scan
             outcome = CheckResult(Status.SKIP, f"Check could not complete: {exc}")
-    outcome.check_id, outcome.title, outcome.layer = spec.check_id, spec.title, spec.layer.value
+    outcome.check_id, outcome.layer = spec.check_id, spec.layer.value
+    outcome.title = spec.title_for(ctx.platform)
     outcome.duration_ms = int((time.monotonic() - start) * 1000)
     return outcome
 
@@ -101,7 +102,7 @@ class Scanner:
                 spec, outcome = futures[future], future.result()
                 if outcome is not None:
                     done[spec.check_id] = outcome
-                notify(count, total, spec.title, outcome)
+                notify(count, total, spec.title_for(ctx.platform), outcome)
         results = [done[s.check_id] for s in checks if s.check_id in done]
         base = len(checks) + 1
         for stage in stages:

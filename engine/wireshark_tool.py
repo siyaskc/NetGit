@@ -19,10 +19,11 @@ from pathlib import Path
 from core.models import CheckResult, Status
 from core.runner import CREATE_NO_WINDOW, IS_WINDOWS
 
-from .external import first_file, program_files, under_program_files
+from .external import first_file, first_trusted_file, program_files, under_program_files
 
 DOWNLOAD_URL = "https://www.wireshark.org/download.html"
-INSTALL_COMMAND = "winget install --id WiresharkFoundation.Wireshark -e"
+INSTALL_COMMAND = ("winget install --id WiresharkFoundation.Wireshark -e" if IS_WINDOWS
+                   else "sudo apt install tshark     # or your distribution's package manager")
 MAX_CAPTURE_KB = 50_000
 MAX_PACKETS = 200_000
 KEEP_CAPTURES = 10
@@ -53,7 +54,7 @@ FILTERS = {f.key: f for f in (
 def candidate_folders() -> list[Path]:
     """Administrator-controlled locations only: NetGit runs elevated."""
     if not IS_WINDOWS:
-        return [Path("/usr/bin"), Path("/usr/local/bin")]
+        return [Path("/usr/bin"), Path("/usr/local/bin"), Path("/snap/bin")]
     folders: list[Path] = []
     try:
         import winreg
@@ -77,9 +78,10 @@ class Tools:
 
 def find_tools(folders: list[Path] | None = None) -> Tools | None:
     suffix = ".exe" if IS_WINDOWS else ""
+    pick = first_file if (IS_WINDOWS or folders is not None) else first_trusted_file
     for folder in candidate_folders() if folders is None else folders:
-        tshark = first_file([Path(folder) / f"tshark{suffix}"])
-        dumpcap = first_file([Path(folder) / f"dumpcap{suffix}"])
+        tshark = pick([Path(folder) / f"tshark{suffix}"])
+        dumpcap = pick([Path(folder) / f"dumpcap{suffix}"])
         if tshark and dumpcap:
             gui = first_file([Path(folder) / "Wireshark.exe", Path(folder) / "wireshark"])
             return Tools(tshark, dumpcap, gui or "")
@@ -121,19 +123,24 @@ def list_interfaces(tools: Tools, run=subprocess.run) -> list[Interface]:
     interfaces = parse_interfaces(proc.stdout)
     if not interfaces:
         reason = (proc.stderr.strip().splitlines() or ["none reported"])[-1]
-        raise RuntimeError(f"No capture interfaces ({reason}). Check that Npcap is installed.")
+        hint = ("Check that Npcap is installed." if IS_WINDOWS else
+                "Run as root or join the wireshark group so your user may capture packets.")
+        raise RuntimeError(f"No capture interfaces ({reason}). {hint}")
     return interfaces
 
 
 # -- capture -----------------------------------------------------------------
 def capture_folder() -> Path:
-    base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
-    return Path(base) / "NetGit" / "captures"
+    if IS_WINDOWS:
+        return Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "NetGit" / "captures"
+    state = os.environ.get("XDG_STATE_HOME", "")
+    base = Path(state) if state and os.path.isabs(state) else Path.home() / ".local" / "state"
+    return base / "NetGit" / "captures"           # private to the user: /tmp is shared and guessable
 
 
 def new_capture_path(filter_key: str, folder: Path | None = None) -> Path:
     folder = folder or capture_folder()
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     old = sorted(folder.glob("netgit-*.pcap"), key=lambda p: (p.stat().st_mtime, p.name))
     for path in old[:max(0, len(old) - KEEP_CAPTURES + 1)]:
         try:
