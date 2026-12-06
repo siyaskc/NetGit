@@ -19,10 +19,11 @@ from pathlib import Path
 from core.netutil import is_valid_target
 from core.runner import CREATE_NO_WINDOW, IS_WINDOWS
 
-from .external import first_file, program_files, under_program_files
+from .external import first_file, first_trusted_file, program_files, under_program_files
 
 DOWNLOAD_URL = "https://nmap.org/download.html"
-INSTALL_COMMAND = "winget install --id Insecure.Nmap -e"
+INSTALL_COMMAND = ("winget install --id Insecure.Nmap -e" if IS_WINDOWS
+                   else "sudo apt install nmap     # or your distribution's package manager")
 MAX_TARGETS = 8
 MIN_PREFIX = 20          # largest block accepted: 4096 addresses
 
@@ -53,7 +54,7 @@ PROFILES = {p.key: p for p in (
 def candidate_paths() -> list[Path]:
     """Only administrator-controlled locations: NetGit runs elevated, so PATH is not trusted."""
     if not IS_WINDOWS:
-        return [Path("/usr/bin/nmap"), Path("/usr/local/bin/nmap")]
+        return [Path("/usr/bin/nmap"), Path("/usr/local/bin/nmap"), Path("/snap/bin/nmap")]
     found: list[Path] = []
     try:
         import winreg
@@ -74,7 +75,10 @@ def candidate_paths() -> list[Path]:
 
 
 def find_nmap(paths: list[Path] | None = None) -> str | None:
-    return first_file(candidate_paths() if paths is None else paths)
+    if paths is None:
+        found = candidate_paths()
+        return first_file(found) if IS_WINDOWS else first_trusted_file(found)
+    return first_file(paths)
 
 
 _RANGE = re.compile(r"^((?:\d{1,3}\.){3})(\d{1,3})-(\d{1,3})$")

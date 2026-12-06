@@ -14,6 +14,8 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 
+from core import osinfo
+
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = 0x08000000
 
@@ -28,6 +30,29 @@ def system_exe(name: str) -> str:
     if name.lower() == "powershell.exe":
         return os.path.join(_SYSTEM32, "WindowsPowerShell", "v1.0", name)
     return os.path.join(_SYSTEM32, name)
+
+
+LINUX_BIN_DIRS = ("/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/sbin", "/usr/local/bin")
+
+
+def trusted_dir(path: str) -> bool:
+    """A directory only root can change: safe to run programs from while elevated."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    return st.st_uid == 0 and not st.st_mode & 0o022
+
+
+def linux_exe(name: str, dirs: tuple[str, ...] = LINUX_BIN_DIRS) -> str | None:
+    """Absolute path of a program in a root-owned directory; PATH is never trusted."""
+    if os.path.isabs(name):
+        return name
+    for folder in dirs:
+        candidate = os.path.join(folder, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK) and trusted_dir(folder):
+            return candidate
+    return None
 
 
 @dataclass
@@ -50,11 +75,20 @@ class CollectionError(RuntimeError):
 class Runner:
     """Executes read-only commands and probes."""
 
+    platform = osinfo.SYSTEM            # "Windows" or "Linux"; checks dispatch on this, not on the host
+
     def run(self, args: list[str], timeout: float = 20, encoding: str | None = None) -> CmdResult:
-        args = [system_exe(args[0]), *args[1:]]
         kwargs: dict[str, Any] = {}
         if IS_WINDOWS:
+            args = [system_exe(args[0]), *args[1:]]
             kwargs["creationflags"] = CREATE_NO_WINDOW
+        else:
+            exe = linux_exe(args[0])
+            if exe is None:
+                return CmdResult(-1, "", error=f"{args[0]} is not installed")
+            args = [exe, *args[1:]]
+            kwargs["env"] = {"PATH": ":".join(LINUX_BIN_DIRS), "LC_ALL": "C", "LANG": "C",
+                             "HOME": os.environ.get("HOME", "/")}
         try:
             proc = subprocess.run(
                 args, capture_output=True, timeout=timeout,
@@ -73,6 +107,8 @@ class Runner:
 
     def powershell(self, script: str, timeout: float = 30) -> CmdResult:
         """Run a PowerShell script. Scripts must use single quotes only."""
+        if not IS_WINDOWS:
+            return CmdResult(-1, "", error="PowerShell is a Windows tool")
         prelude = ("$ProgressPreference='SilentlyContinue';"
                    "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;")
         return self.run(
@@ -111,7 +147,7 @@ class Runner:
             return "unreachable"
 
     def resolve(self, name: str) -> tuple[list[str], str]:
-        """Resolve through the Windows system resolver."""
+        """Resolve through the operating system's resolver."""
         try:
             infos = socket.getaddrinfo(name, None)
         except OSError as exc:
@@ -123,4 +159,19 @@ class Runner:
             return handle.read()
 
     def hosts_path(self) -> str:
+        if self.platform == "Linux":
+            return "/etc/hosts"
         return os.path.join(_SYSTEM32, "drivers", "etc", "hosts")
+
+    def ntp_offsets(self, server: str, samples: int = 3) -> list[float]:
+        """Clock offsets (seconds) measured against an NTP server; empty when unreachable."""
+        from core import sntp
+        return sntp.measure(server, samples)
+
+    def dns_query(self, server: str, name: str, timeout: float = 2.5):
+        """One UDP DNS A query straight to `server`; a dnswire.Reply or None."""
+        from core import dnswire
+        return dnswire.query(server, name, timeout)
+
+    def env_vars(self) -> dict[str, str]:
+        return dict(os.environ)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
-from core import __version__
+from core import __version__, osinfo
 from core.logo import draw_logo
 
 from . import theme as t
@@ -97,7 +97,8 @@ class Header(ctk.CTkFrame):
         side = ctk.CTkFrame(self, fg_color="transparent")
         side.grid(row=0, column=len(self.FIELDS), padx=(4, 18))
         if elevated is not None:
-            Badge(side, "ADMIN" if elevated else "NOT ADMIN", t.PASS if elevated else t.WARN,
+            on_word, off_word = osinfo.elevation_words()
+            Badge(side, on_word if elevated else off_word, t.PASS if elevated else t.WARN,
                   width=80).pack(side="left", padx=8)
         secondary_button(side, "Refresh", on_refresh, width=76, height=28).pack(side="left")
 

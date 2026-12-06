@@ -14,6 +14,18 @@ class Context:
     snapshot: Snapshot
     options: ScanOptions
 
+    @property
+    def platform(self) -> str:
+        return getattr(self.runner, "platform", "Windows")
+
+    @property
+    def linux(self) -> bool:
+        return self.platform == "Linux"
+
+    def pick(self, windows, linux):
+        """The Windows or Linux variant of a command, hint or label."""
+        return linux if self.linux else windows
+
 
 @dataclass(frozen=True)
 class CheckSpec:
@@ -22,6 +34,10 @@ class CheckSpec:
     layer: Layer
     func: Callable[[Context], CheckResult]
     needs_snapshot: bool = True
+    linux_title: str = ""
+
+    def title_for(self, platform: str) -> str:
+        return self.linux_title if platform == "Linux" and self.linux_title else self.title
 
 
 def result(status: Status, summary: str, **kwargs) -> CheckResult:

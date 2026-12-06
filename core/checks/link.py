@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 
 from ..models import Layer, Status
 from ..netutil import is_locally_administered, normalize_mac, ps_quote
@@ -16,8 +17,11 @@ def adapter_status(ctx: Context):
         if snap.up_adapters():
             return result(Status.INFO, "Only virtual network adapters were found.")
         return result(Status.FAIL, "No physical network adapter was detected.",
-                      recommendation="Check Device Manager, BIOS settings and the NIC driver.",
-                      fix_command="devmgmt.msc", facts={"state": "no_adapter"})
+                      recommendation=ctx.pick("Check Device Manager, BIOS settings and the NIC driver.",
+                                              "Check BIOS settings, the kernel driver and firmware for the NIC "
+                                              "(dmesg shows driver errors)."),
+                      fix_command=ctx.pick("devmgmt.msc", "ip -br link\nlspci -nnk | grep -iA3 net"),
+                      facts={"state": "no_adapter"})
     details = [f"{a['name']} ({a['description']}): {a['status']}, {a.get('link_speed') or 'n/a'}"
                for a in physical]
     up = [a for a in physical if a["status"] == "Up"]
@@ -39,16 +43,19 @@ def adapter_status(ctx: Context):
                       details=details, facts=facts,
                       recommendation="Reseat both cable ends, try a known-good cable and another switch port, "
                                      "and check the link LEDs.",
-                      fix_command="Get-NetAdapter -Physical | Format-Table Name,Status,MediaConnectionState,LinkSpeed")
+                      fix_command=ctx.pick(
+                          "Get-NetAdapter -Physical | Format-Table Name,Status,MediaConnectionState,LinkSpeed",
+                          "ip -br link\ncat /sys/class/net/" + wired_unplugged[0] + "/carrier"))
     if disabled:
         facts["state"] = "disabled"
         return result(Status.FAIL, f"Network adapter is disabled: {', '.join(disabled)}.",
                       details=details, facts=facts, recommendation="Enable the adapter.",
-                      fix_command=f"Enable-NetAdapter -Name {ps_quote(disabled[0])} -Confirm:$false")
+                      fix_command=ctx.pick(f"Enable-NetAdapter -Name {ps_quote(disabled[0])} -Confirm:$false",
+                                           f"sudo ip link set {shlex.quote(disabled[0])} up"))
     facts["state"] = "disconnected"
     return result(Status.FAIL, "No network adapter is connected.", details=details, facts=facts,
                   recommendation="Connect to Wi-Fi or plug in a network cable; check airplane mode.",
-                  fix_command="ncpa.cpl")
+                  fix_command=ctx.pick("ncpa.cpl", "nmcli device status\nrfkill list"))
 
 
 def link_speed(ctx: Context):
@@ -64,8 +71,8 @@ def link_speed(ctx: Context):
                       facts=facts)
     if mbps <= 0:
         return result(Status.SKIP, "Link speed was not reported by the driver.", facts=facts)
-    command = (f"Get-NetAdapterAdvancedProperty -Name {ps_quote(adapter['name'])} "
-               "-RegistryKeyword '*SpeedDuplex'")
+    command = ctx.pick(f"Get-NetAdapterAdvancedProperty -Name {ps_quote(adapter['name'])} "
+                       "-RegistryKeyword '*SpeedDuplex'", f"ethtool {shlex.quote(adapter['name'])}")
     if adapter.get("full_duplex") is False:
         return result(Status.FAIL, f"Half-duplex link at {mbps:.0f} Mbps: likely duplex mismatch.",
                       facts=facts, fix_command=command,
@@ -91,10 +98,12 @@ def mac_randomization(ctx: Context):
     if randomized:
         wireless = ctx.snapshot.is_wireless(adapter)
         return result(Status.WARN, f"Adapter uses a randomised or manually set MAC ({mac}).", facts=facts,
-                      recommendation=("Turn off 'Random hardware addresses' for this Wi-Fi network"
-                                      if wireless else "Check the adapter's 'Network Address' override")
+                      recommendation=(ctx.pick("Turn off 'Random hardware addresses' for this Wi-Fi network",
+                                               "Set the connection's cloned MAC to 'permanent' in NetworkManager")
+                                      if wireless else "Check the adapter's MAC address override")
                       + " if the office uses MAC filtering, DHCP reservations or NAC.",
-                      fix_command="start ms-settings:network-wifi" if wireless else "ncpa.cpl")
+                      fix_command=ctx.pick("start ms-settings:network-wifi" if wireless else "ncpa.cpl",
+                                           f"ip link show {shlex.quote(adapter['name'])}"))
     return result(Status.PASS, f"MAC address {mac} is a globally assigned hardware address.", facts=facts)
 
 
@@ -109,10 +118,14 @@ def arp_duplicates(ctx: Context):
     adapter = ctx.snapshot.active_adapter
     if not adapter:
         return result(Status.SKIP, "No active adapter.")
-    data = ctx.runner.ps_json(ARP_SCRIPT)
+    return arp_result(ctx, adapter, as_list(ctx.runner.ps_json(ARP_SCRIPT).get("neighbors")))
+
+
+def arp_result(ctx: Context, adapter: dict, neighbors: list):
+    """Verdict on a neighbour table: entries are dicts with index, ip, mac and state."""
     table: dict[str, set] = {}
     gateway, gateway_mac = ctx.snapshot.gateway, ""
-    for entry in as_list(data.get("neighbors")):
+    for entry in neighbors:
         mac = normalize_mac(entry.get("mac", ""))
         ip = entry.get("ip", "")
         if entry.get("index") != adapter.get("index") or entry.get("state") in ("Unreachable", "Incomplete"):
@@ -130,7 +143,7 @@ def arp_duplicates(ctx: Context):
         details = [f"{mac} answers for {', '.join(ips)}" for mac, ips in duplicates.items()]
         note = " including the default gateway" if facts["gateway_shared"] else ""
         return result(Status.WARN, f"One MAC address answers for multiple IPs{note}.", details=details,
-                      facts=facts, fix_command="arp -a",
+                      facts=facts, fix_command=ctx.pick("arp -a", "ip neigh show"),
                       recommendation="This can be legitimate (proxy ARP, multi-IP server or router). If not "
                                      "expected, check switch MAC tables for an IP conflict or ARP spoofing.")
     return result(Status.PASS, "No duplicate MAC addresses in the ARP table.", facts=facts)
@@ -146,8 +159,8 @@ def vlan_id(ctx: Context):
     if vlan:
         return result(Status.INFO, f"Adapter tags traffic with VLAN ID {vlan}.", facts=facts,
                       recommendation="Confirm the switch port expects this tag. Normal access ports need none.",
-                      fix_command=f"Get-NetAdapterAdvancedProperty -Name {ps_quote(adapter['name'])} "
-                                  "-RegistryKeyword 'VlanID'")
+                      fix_command=ctx.pick(f"Get-NetAdapterAdvancedProperty -Name {ps_quote(adapter['name'])} "
+                                           "-RegistryKeyword 'VlanID'", "ip -d link show"))
     return result(Status.PASS, "No VLAN tag configured on the adapter (untagged).", facts=facts)
 
 
@@ -179,10 +192,16 @@ def wifi_signal(ctx: Context):
         return result(Status.INFO, "Not applicable: the active connection is not Wi-Fi.")
     res = ctx.runner.run(["netsh.exe", "wlan", "show", "interfaces"], timeout=15)
     info = parse_wlan(res.stdout) if res.ran else {"signal": None}
+    return wifi_result(ctx, info)
+
+
+def wifi_result(ctx: Context, info: dict):
     if info.get("signal") is None:
-        return result(Status.SKIP, "Wi-Fi details unavailable (Windows may require Location permission).",
-                      fix_command="netsh wlan show interfaces",
-                      recommendation="Enable Location services, then scan again.")
+        return result(Status.SKIP, ctx.pick("Wi-Fi details unavailable (Windows may require Location permission).",
+                                            "Wi-Fi details unavailable (nmcli or iw is missing or reported nothing)."),
+                      fix_command=ctx.pick("netsh wlan show interfaces", "nmcli -f IN-USE,SSID,CHAN,SIGNAL dev wifi"),
+                      recommendation=ctx.pick("Enable Location services, then scan again.",
+                                              "Install NetworkManager or iw, then scan again."))
     signal, band = info["signal"], info.get("band", "")
     summary = f"Signal {signal}% on {band or 'unknown band'}, SSID '{info.get('ssid')}'."
     details = [f"Radio: {info.get('radio') or 'n/a'}", f"Channel: {info.get('channel') or 'n/a'}"]
@@ -192,7 +211,7 @@ def wifi_signal(ctx: Context):
         details.append("2.4 GHz is more prone to interference than 5/6 GHz.")
     advice = "" if status is Status.PASS else "Move closer to the access point or connect on 5/6 GHz."
     return result(status, summary, details=details, facts=info, recommendation=advice,
-                  fix_command="netsh wlan show networks mode=bssid" if advice else "")
+                  fix_command=ctx.pick("netsh wlan show networks mode=bssid", "nmcli dev wifi list") if advice else "")
 
 
 CHECKS = [
