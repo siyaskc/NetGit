@@ -1,4 +1,9 @@
-"""Light enterprise palette, typography and status styles. No dark mode."""
+"""Light "liquid glass" palette, typography and status styles. No dark mode.
+
+Tk cannot blend widgets with what is behind them, so glass is built from opaque, pre-blended tints:
+a cool base, near-white frosted surfaces, light top/left edges against darker bottom/right edges, a
+white inner highlight and a soft blue-grey shadow. Opaque layers also keep scrolling fast.
+"""
 from __future__ import annotations
 
 import sys
@@ -7,14 +12,26 @@ import customtkinter as ctk
 
 BG = "#F8FAFC"
 SURFACE = "#FFFFFF"
-SUBTLE = "#F1F5F9"
-HOVER = "#F5F7FA"
-SHADOW = "#EDF1F6"
-BORDER = "#E2E8F0"
-BORDER_STRONG = "#CBD5E1"
+SUBTLE = "#EEF3FC"          # recessed glass wells, unselected segments, progress tracks
+HOVER = "#EAF1FE"
+SHADOW = "#E6ECF8"          # soft blue-grey depth under glass
+SHADOW_FAR = "#EFF3FB"      # outer, fainter shadow ring
+BORDER = "#E0E8F6"
+BORDER_STRONG = "#C7D3EA"
+
+# glass surfaces
+GLASS = "#FDFEFF"           # frosted card fill (a hair of blue over white)
+GLASS_HI = "#FFFFFF"        # inner top/left highlight
+GLASS_EDGE_LIGHT = "#E6EDFA"    # top and left edges catch light
+GLASS_EDGE_DARK = "#CAD6EE"     # bottom and right edges fall into shadow
+GLASS_HOVER = "#F4F8FF"
+GLASS_PANEL = "#F2F6FE"     # sidebar and header: frosted blue-tinted panels
+GLASS_ACCENT = "#DBEAFE"    # selected state
+GLASS_INDIGO = "#E0E7FF"    # secondary tint
+AURORA = ("#E0E7FF", "#DBEAFE", "#EDE9FE")  # soft light behind the first screen of a page
 TEXT = "#0F172A"
 TEXT_2 = "#475569"
-MUTED = "#64748B"
+MUTED = "#5B6B80"
 ACCENT = "#2563EB"
 ACCENT_HOVER = "#1D4ED8"
 ACCENT_SOFT = "#EFF6FF"

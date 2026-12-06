@@ -1,11 +1,15 @@
 """Sidebar navigation and top system header."""
 from __future__ import annotations
 
+import tkinter
+
 import customtkinter as ctk
+from PIL import ImageTk
 
 from core import __version__, osinfo
 from core.logo import draw_logo
 
+from . import glass
 from . import theme as t
 from .icons import draw_icon
 from .widgets import Badge, secondary_button
@@ -24,7 +28,7 @@ NAV = [
 
 class Sidebar(ctk.CTkFrame):
     def __init__(self, master, on_select, on_check_updates, on_auto_updates, auto_updates: bool):
-        super().__init__(master, width=216, corner_radius=0, fg_color=t.SURFACE)
+        super().__init__(master, width=216, corner_radius=0, fg_color=t.GLASS_PANEL)
         self.grid_propagate(False)
         self.pack_propagate(False)
         brand = ctk.CTkFrame(self, fg_color="transparent")
@@ -43,7 +47,7 @@ class Sidebar(ctk.CTkFrame):
             for key, label in items:
                 row = ctk.CTkFrame(self, fg_color="transparent", height=34)
                 row.pack(fill="x", pady=1)
-                marker = ctk.CTkFrame(row, width=3, height=20, corner_radius=2, fg_color=t.SURFACE)
+                marker = ctk.CTkFrame(row, width=3, height=20, corner_radius=2, fg_color=t.GLASS_PANEL)
                 marker.pack(side="left", padx=(0, 7))
                 self.icons[key] = tuple(
                     ctk.CTkImage(light_image=art, dark_image=art, size=(16, 16))
@@ -72,10 +76,11 @@ class Sidebar(ctk.CTkFrame):
     def select(self, key: str):
         for name in filter(None, (self.active, key)):
             on = name == key
-            self.buttons[name].configure(image=self.icons[name][on], fg_color=t.ACCENT_SOFT if on else "transparent",
+            self.buttons[name].configure(image=self.icons[name][on], fg_color=t.GLASS_ACCENT if on else "transparent",
                                          text_color=t.ACCENT_HOVER if on else t.TEXT_2,
-                                         font=t.font(12, on))
-            self.markers[name].configure(fg_color=t.ACCENT if on else t.SURFACE)
+                                         font=t.font(12, on), border_width=1 if on else 0,
+                                         border_color=t.ACCENT_BORDER)
+            self.markers[name].configure(fg_color=t.ACCENT if on else t.GLASS_PANEL)
         self.active = key
 
 
@@ -84,8 +89,16 @@ class Header(ctk.CTkFrame):
               ("adapter", "ACTIVE ADAPTER", 2), ("local_ip", "LOCAL IP", 2)]
 
     def __init__(self, master, on_refresh, elevated: bool | None):
-        super().__init__(master, corner_radius=0, fg_color=t.SURFACE)
+        super().__init__(master, corner_radius=0, fg_color=t.GLASS_PANEL)
         self.values = {}
+        self.line = None
+        if glass.effects_enabled():
+            try:        # a thin royal-blue light along the top edge, clipped to the window width
+                self._line_image = ImageTk.PhotoImage(glass.accent_line(2600, 3), master=self)
+                self.line = tkinter.Label(self, image=self._line_image, bd=0, highlightthickness=0, anchor="w")
+                self.line.place(x=0, y=0, relwidth=1, height=3)
+            except Exception:
+                self.line = None
         for column, (key, label, weight) in enumerate(self.FIELDS):
             self.grid_columnconfigure(column, weight=weight, uniform="header")
             cell = ctk.CTkFrame(self, fg_color="transparent")
