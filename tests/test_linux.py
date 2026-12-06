@@ -21,10 +21,13 @@ class OsInfo(unittest.TestCase):
     def test_config_dirs(self):
         self.assertEqual(str(osinfo.config_dir("Windows", {"APPDATA": r"C:\Users\a\AppData\Roaming"}, "/h")).replace("\\", "/"),
                          "C:/Users/a/AppData/Roaming/NetGit")
-        self.assertEqual(str(osinfo.config_dir("Linux", {}, "/home/a")), "/home/a/.config/NetGit")
-        self.assertEqual(str(osinfo.config_dir("Linux", {"XDG_CONFIG_HOME": "/x/cfg"}, "/home/a")), "/x/cfg/NetGit")
+        self.assertEqual(osinfo.config_dir("Linux", {}, "/home/a").as_posix(), "/home/a/.config/NetGit")
         # a relative XDG path is ignored: it could point anywhere
-        self.assertEqual(str(osinfo.config_dir("Linux", {"XDG_CONFIG_HOME": "rel"}, "/home/a")), "/home/a/.config/NetGit")
+        self.assertEqual(osinfo.config_dir("Linux", {"XDG_CONFIG_HOME": "rel"}, "/home/a").as_posix(),
+                         "/home/a/.config/NetGit")
+        if osinfo.IS_LINUX:
+            self.assertEqual(osinfo.config_dir("Linux", {"XDG_CONFIG_HOME": "/x/cfg"}, "/home/a").as_posix(),
+                             "/x/cfg/NetGit")
 
     def test_badges_and_release_parse(self):
         self.assertEqual(osinfo.elevation_words("Linux"), ("ROOT", "NOT ROOT"))
