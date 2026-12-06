@@ -37,6 +37,7 @@ def scroll_benchmark(app, feed) -> None:
         times.append((time.perf_counter() - start) * 1000)
     times.sort()
     print(f"scroll repaint: median {times[30]:.1f} ms, p95 {times[57]:.1f} ms")
+    assert times[30] < 40, f"scrolling got slow: median {times[30]:.1f} ms"      # 60 fps needs under ~16 ms
     before = feed.scroller.offset()
     feed.to_top()
     feed.scroller.wheel(3)
@@ -49,6 +50,28 @@ def run_scan(app):
     app.start_scan()
     pump(app, lambda: app.report is not None)
     pump(app, lambda: not app.views["scan"].list.pending)
+
+
+def check_glass(app, feed) -> None:
+    """The glass layers exist, sit under the cards, and can be switched off without breaking the list."""
+    canvas = feed.canvas
+    glow = canvas.find_withtag("glow")
+    assert len(glow) == 1 and canvas.type(glow[0]) == "image"
+    first_block = canvas.find_withtag(feed.blocks[0].tag)[0]
+    assert glow[0] < first_block, "the glow must be the lowest layer"
+    assert app.window_hint in ("not-windows", "dwm", "old-windows", "failed", "disabled"), app.window_hint
+    import os
+    os.environ["NETGIT_NO_EFFECTS"] = "1"
+    try:
+        feed.render(keep_position=True)
+        app.update()
+        assert not canvas.find_withtag("glow")
+        assert canvas.find_withtag(feed.blocks[0].tag)
+    finally:
+        del os.environ["NETGIT_NO_EFFECTS"]
+        feed.render(keep_position=True)
+    app.update()
+    assert canvas.find_withtag("glow")
 
 
 def check_assistant(app, http) -> None:
@@ -331,6 +354,10 @@ def main() -> int:
         pump(app, lambda: not feed.pending)
     check_profiles(app)
     check_assistant(app, http)
+    app.show("scan")
+    pump(app, lambda: not feed.pending)
+    check_glass(app, feed)
+    pump(app, lambda: not feed.pending)
     scroll_benchmark(app, feed)
 
     for name in ("dashboard", "watch", "compare", "assistant", "nmap", "wireshark", "connectors", "export", "scan"):
