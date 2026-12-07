@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 import time
 
@@ -39,6 +40,9 @@ def self_test(timeout: float = 150) -> int:
         exported = report is None or _can_export(report, app.analysis)
         app.close()
     except Exception:  # a windowed build must never block on an error dialog here
+        if os.environ.get("NETGIT_DEBUG"):       # opt-in: show why, on stderr only (no file is written)
+            import traceback
+            traceback.print_exc()
         return STARTUP_FAILED
     if errors:
         return UI_ERROR

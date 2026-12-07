@@ -1,6 +1,6 @@
 NetGit - Windows Network Diagnostic & AI Troubleshooting Advisor
 END USER LICENSE AGREEMENT AND PRIVACY POLICY
-Version 3.0
+Version 4.0
 
 Copyright (c) 2026 Siyas (siyaskc). All rights reserved.
 
@@ -159,6 +159,11 @@ PART B - PRIVACY POLICY
    the NetGit version). It never downloads or installs anything. To turn this
    off, clear "Check at startup" in the sidebar.
 
+   "Verify a download" calculates a SHA-256 value of a file you choose, on
+   your computer. Unless you paste a value to compare with, it asks
+   api.github.com for the checksums published with the latest release. The
+   file itself, its name and its contents are never sent anywhere.
+
 3A. OPTIONAL INTEGRATIONS (OFF UNTIL YOU SET THEM UP)
      - AbuseIPDB / VirusTotal: when you start a check and confirm it, up to 20
        public IP addresses from active connections and the neighbor table are
@@ -182,16 +187,20 @@ PART B - PRIVACY POLICY
 4. STORAGE
    Results stay in memory unless you export a report. Exported reports are
    saved only where you choose. Packet captures are saved under
-   %LOCALAPPDATA%\NetGit\captures (the ten most recent are kept) until you delete
-   them or they are rotated out. Captures are not anonymised and may contain
+   %LOCALAPPDATA%\NetGit\captures (Windows) or ~/.local/state/NetGit/captures
+   (Linux, private to your user) (the ten most recent are kept) until you
+   delete them or they are rotated out. A capture that is cancelled or fails
+   is deleted at once. Captures are not anonymised and may contain
    addresses, host names and unencrypted content. Uninstalling the Software
    does not remove them. You control and delete your files.
 
 5. ANONYMISED EXPORT
    The anonymise option, on by default for exported reports, replaces computer
    name, user name, domain names, Wi-Fi name, IP addresses and MAC addresses,
-   and the host and server names the scan recognises as private, with
-   placeholders. Automated redaction is best-effort. Always read a report
+   e-mail addresses, API tokens and passwords, webhook addresses, user names
+   inside file paths, and the host and server names the scan recognises as
+   private, with placeholders. It also applies to the Nmap results table
+   (CSV) and to the command-line reports. Automated redaction is best-effort. Always read a report
    before sharing it.
 
 6. YOUR RESPONSIBILITIES

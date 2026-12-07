@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 import json
+import os
 import textwrap
 from datetime import datetime
 from pathlib import Path
 
 from . import __version__
-from .anonymize import Anonymizer, collect_secrets
+from .anonymize import collect_secrets
+from .redact import ReportAnonymizer
 
 SCHEMA = "netgit.report/1"
 
 
-def build_payload(report, analysis=None, anonymize: bool = False) -> dict:
+def build_payload(report, analysis=None, anonymize: bool = True) -> dict:
+    """Anonymized unless the caller explicitly asks for the raw report."""
     payload = {
         "schema": SCHEMA, "app_version": __version__, "generated": report.started,
         "duration_s": report.duration_s, "anonymized": anonymize, "cancelled": report.cancelled,
@@ -21,7 +24,7 @@ def build_payload(report, analysis=None, anonymize: bool = False) -> dict:
         "results": [r.to_dict() for r in report.results],
     }
     if anonymize:
-        redactor = Anonymizer(collect_secrets(report))
+        redactor = ReportAnonymizer(collect_secrets(report))
         for key in ("system", "analysis", "results"):
             # keys such as check ids are fixed schema, so only values inside them change
             payload[key] = redactor.apply(payload[key])
@@ -70,14 +73,14 @@ def default_filename(extension: str) -> str:
     return f"netgit-report-{datetime.now():%Y%m%d-%H%M%S}.{extension}"
 
 
-def save_report(path, report, analysis=None, anonymize: bool = False) -> Path:
+def save_report(path, report, analysis=None, anonymize: bool = True) -> Path:
     """Format follows the file extension: .pdf, .html, .json, otherwise text."""
     path = Path(path)
     payload = build_payload(report, analysis, anonymize)
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         from .report_exporter import render_pdf      # reportlab is only needed for PDF
-        path.write_bytes(render_pdf(payload))
+        _write(path, render_pdf(payload), anonymize)
         return path
     if suffix in (".html", ".htm"):
         from .report_exporter import render_html
@@ -86,5 +89,15 @@ def save_report(path, report, analysis=None, anonymize: bool = False) -> Path:
         content = json.dumps(payload, indent=2, ensure_ascii=False)
     else:
         content = render_text(payload)
-    path.write_text(content, encoding="utf-8")
+    _write(path, content.encode("utf-8"), anonymize)
     return path
+
+
+def _write(path: Path, data: bytes, anonymized: bool) -> None:
+    """A raw (not anonymized) report names real hosts and addresses, so on Linux only its owner may read it."""
+    mode = 0o666 if anonymized or os.name == "nt" else 0o600
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), mode)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(data)
+    if mode == 0o600:
+        os.chmod(path, 0o600)           # also tightens a file that already existed

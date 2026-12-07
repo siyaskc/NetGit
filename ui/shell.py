@@ -27,7 +27,7 @@ NAV = [
 
 
 class Sidebar(ctk.CTkFrame):
-    def __init__(self, master, on_select, on_check_updates, on_auto_updates, auto_updates: bool):
+    def __init__(self, master, on_select, on_check_updates, on_auto_updates, auto_updates: bool, on_verify=None):
         super().__init__(master, width=216, corner_radius=0, fg_color=t.GLASS_PANEL)
         self.grid_propagate(False)
         self.pack_propagate(False)
@@ -71,6 +71,10 @@ class Sidebar(ctk.CTkFrame):
             fg_color="transparent", hover_color=t.HOVER, text_color=t.ACCENT, text_color_disabled=t.MUTED,
             font=t.font(11, True), anchor="w")
         self.update_button.pack(side="bottom", fill="x", padx=14)
+        self.verify_button = ctk.CTkButton(
+            self, text="Verify a download…", command=on_verify or (lambda: None), height=26, corner_radius=7,
+            fg_color="transparent", hover_color=t.HOVER, text_color=t.TEXT_2, font=t.font(11), anchor="w")
+        self.verify_button.pack(side="bottom", fill="x", padx=14)
         self.active = ""
 
     def select(self, key: str):

@@ -1,23 +1,48 @@
 # NetGit
 
-**Windows Network Diagnostic & AI Troubleshooting Advisor** for IT support engineers.
+**Network Diagnostic & AI Troubleshooting Advisor** for IT support engineers, on Windows and Linux.
 NetGit is read-only: it never changes system settings. Fix commands are shown for you to review and copy.
 
 ## Install
 
-1. Download `NetGit-Setup-v3.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
-   (available after the Release workflow has run once, see below).
+**Windows 10/11 (64-bit)**
+
+1. Download `NetGit-Setup-v4.0.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
+   (or the portable `netgit.exe`).
 2. Run it, read the License Agreement and Privacy Policy, and choose **I accept the agreement**.
 3. Start NetGit from the Start Menu or Desktop shortcut and approve the Windows administrator (UAC) prompt.
 
-Requires 64-bit Windows 10 or 11. The executables are not code-signed, so SmartScreen or antivirus
-software may warn about them. Uninstall from Settings > Apps.
-Installing 3.0 over an earlier version upgrades it in place.
+Installing 4.0.0 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
+
+**Linux (x86-64, desktop with Tk)**
+
+```bash
+chmod +x netgit-linux-x86_64
+sudo ./netgit-linux-x86_64        # root lets the ARP, firewall and capture checks see everything
+```
+
+It also runs unprivileged with fewer checks. Config is kept in `~/.config/NetGit` (mode 0700/0600).
+
+**Verify before you run.** The executables are not code-signed, so Windows SmartScreen or antivirus software
+may warn about them. Check the download against the published SHA-256 first:
+
+- In NetGit: **Verify a download...** in the sidebar (or the **Verify Download** button on the update banner).
+- On the command line: `python cli.py verify <file>`
+- By hand: `Get-FileHash .\netgit.exe -Algorithm SHA256` (PowerShell) or `sha256sum netgit-linux-x86_64`, then compare
+  with `SHA256SUMS.txt` on the release page.
+
+If it shows **VERIFIED**, SmartScreen's **More info > Run anyway** is safe to choose. If it shows **MISMATCH**,
+delete the file and download it again.
 
 ## Updates
 
 At startup NetGit asks GitHub whether a newer release exists and shows a banner with a link to it. It never
 downloads or installs anything. Clear **Check at startup** in the sidebar to turn this off.
+
+Verifying a download hashes the file on your PC and compares it with the checksums GitHub publishes for the
+release (the digest GitHub computed for each file, cross-checked against the checksum list in the release
+description; if the two disagree NetGit tells you not to trust the release). You can also paste a SHA-256 value
+to compare against, which needs no network at all.
 
 ## Features
 
@@ -135,7 +160,8 @@ They are indicators for an engineer to follow up, not a penetration test or comp
 
 ## Run from source
 
-Needs Windows 10/11 and 64-bit Python 3.11 or newer. Open PowerShell **as Administrator** in the project folder.
+Needs 64-bit Python 3.11 or newer on Windows 10/11 or Linux (with `python3-tk`). On Windows open PowerShell
+**as Administrator** in the project folder; on Linux use `sudo` for the privileged checks.
 
 ```powershell
 git clone https://github.com/siyaskc/NetGit.git
@@ -153,21 +179,28 @@ Command line:
 
 ```powershell
 python cli.py                  # the 23 core checks
-python cli.py --save netgit-report-office.json --anonymize
+python cli.py --save netgit-report-office.json      # anonymized by default
+python cli.py --save raw.json --no-anonymize          # real names and addresses (file readable by you only on Linux)
 python cli.py --smb-host fileserver01 --rdp-host 192.168.1.20
+python cli.py verify netgit.exe                        # check a download against the release checksums
 ```
+
+Every report export (PDF, HTML, TXT, JSON, the Nmap CSV, cloud-sync rows) masks IP addresses, MACs, host
+names, e-mail addresses, tokens and user names in paths unless you switch **Anonymize** off.
 
 ## Build the executable and installer
 
 ### On GitHub (nothing to install)
 
 1. Open the repository's **Actions** tab and select **Release**.
-2. Click **Run workflow**. Leave *publish a GitHub Release* ticked to get a download page.
-3. When it finishes, get the files from **Releases**, or from the run's **Artifacts** section
-   (`NetGit-Setup` and `netgit-portable`; artifacts are ZIP files and expire).
+2. Click **Run workflow**. Leave *Also publish a GitHub Release* **unticked** for a dry run, or tick it to publish.
+3. A dry run keeps everything as run **Artifacts** (ZIP files that expire): `windows-installer`,
+   `windows-portable`, `linux-binary` and `release-files`, which holds all three programs plus `SHA256SUMS.txt`.
 
-The workflow runs the tests, builds both files, installs the setup silently, checks the shortcuts,
-runs the installed app's self-test, uninstalls it, and only then uploads.
+The workflow runs the tests on both systems, builds `netgit.exe`, `NetGit-Setup-v<version>.exe` and
+`netgit-linux-x86_64`, installs the setup silently, checks the shortcuts, runs each packaged app's self-test,
+writes `SHA256SUMS.txt` for all three files and re-checks it with `sha256sum`. Only the last job, which runs
+only when publishing is ticked, has write permission, and only to Releases.
 
 ### On your PC
 
@@ -176,16 +209,21 @@ Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer, then:
 ```powershell
 pip install -r requirements.txt
 python build.py              # dist\netgit.exe
-python build.py --installer  # also Output\NetGit-Setup-v3.0.exe
+python build.py --installer  # also Output\NetGit-Setup-v4.0.0.exe
 python build.py --icon-only  # assets\netgit.ico
+```
+
+On Linux (x86-64) `python build.py --linux` builds `dist/netgit-linux-x86_64`.
+
+```powershell
 ```
 
 Inno Setup's authors ask commercial users to buy a license; see their site before selling NetGit.
 
 ### Releasing a new version
 
-Change `__version__` in `core/__init__.py` and the `AppVersion` / `ShortVersion` defaults in
-`installer.iss`, then run the Release workflow with publishing ticked. It creates the release tag
+Change `__version__` in `core/__init__.py`, the `AppVersion` default in `installer.iss` and the notes in
+`RELEASE_NOTES.md`, then run the Release workflow with publishing ticked. It creates the release tag
 `v<version>`, which is what the in-app update checker compares against, and refuses to overwrite an
 existing one. Never change the installer's `AppId`.
 
@@ -195,9 +233,18 @@ existing one. Never change the installer's `AppId`.
 python -m unittest              # engine and packaging checks
 python -m tests.ui_smoke        # drives the window against a simulated network
 python -m tests.windows_smoke   # real scan; Windows only
+xvfb-run -a python -m tests.ui_smoke   # Linux, headless
 ```
 
 Both GitHub workflows (**CI** and **Release**) run only when started by hand.
+
+## Security notes
+
+NetGit is read-only and offline-first. Scanner targets are validated (private ranges only for the built-in
+sweep, no option-like arguments for Nmap, `shell=False` everywhere), concurrency and run time are bounded,
+redirects from audited sites are only followed to public https addresses, and saved settings use strict
+types so a hand-edited file cannot switch a consent flag on. Packet captures are raw by nature: they are
+stored in a private per-user folder, never uploaded, and deleted when cancelled or failed.
 
 ## Layout
 
@@ -207,7 +254,7 @@ build.py        icon generator, PyInstaller and installer build
 installer.iss   Inno Setup wizard
 core/profiles.py          scan modules and presets
 core/report_exporter.py   PDF and HTML executive reports
-core/updater.py           new-release check
+core/updater.py           new-release check and SHA-256 verification of downloads
 core/connectors.py        encrypted settings and external integrations
 engine/scan_plan.py       turns ticked modules into a scan
 engine/nmap_tool.py       Nmap detection, execution and parsing

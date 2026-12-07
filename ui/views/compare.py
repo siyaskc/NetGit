@@ -62,7 +62,7 @@ class CompareView(View):
         if not self.app.report:
             self._error("Run a scan on this PC first.")
             return
-        self.set_report(side, build_payload(self.app.report, self.app.analysis), "current scan")
+        self.set_report(side, build_payload(self.app.report, self.app.analysis, anonymize=False), "current scan")
 
     def compare(self):
         self.table.set_blocks([])
