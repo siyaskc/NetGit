@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" width="400" height="420" role="img" aria-label="Electric blue and neon green cyber diagnostic HUD with a Layer 1 to 7 status stack, a 360 degree ring gauge and a root cause banner">
+  <title>NetGit diagnostic HUD</title>
+  <style>
+    .spin  { transform-origin: 305px 150px; animation: spin 9s linear infinite; }
+    .spin2 { transform-origin: 305px 150px; animation: spin 14s linear infinite reverse; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .blink { animation: blink 1.3s steps(2,start) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .glowp { animation: glowp 2.2s ease-in-out infinite; }
+    @keyframes glowp { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+    .bar { animation: bar 3s ease-in-out infinite; transform-origin: left center; }
+    @keyframes bar { 0%,100% { transform: scaleX(.92); } 50% { transform: scaleX(1); } }
+    text { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; }
+  </style>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050b1f"/>
+      <stop offset="1" stop-color="#0a1a42"/>
+    </linearGradient>
+    <linearGradient id="barg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0057ff"/>
+      <stop offset="1" stop-color="#00b3ff"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#00b3ff"/>
+      <stop offset="1" stop-color="#39ff14"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="frame"><rect width="400" height="420" rx="22"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="400" height="420" fill="url(#bg)"/>
+    <g stroke="#00b3ff" stroke-opacity=".08">
+      <path d="M0 52H400M0 104H400M0 156H400M0 208H400M0 260H400M0 312H400M0 364H400"/>
+      <path d="M50 0V420M100 0V420M150 0V420M200 0V420M250 0V420M300 0V420M350 0V420"/>
+    </g>
+
+    <!-- header -->
+    <text x="24" y="34" font-size="12" fill="#00b3ff" letter-spacing="1.5">NETGIT // 360° HUD</text>
+    <g transform="translate(262,18)">
+      <rect width="114" height="22" rx="11" fill="#050b1f" stroke="#39ff14" stroke-width="1.5"/>
+      <circle cx="14" cy="11" r="4" fill="#39ff14" class="blink"/>
+      <text x="24" y="15" font-size="10.5" fill="#39ff14">READ-ONLY</text>
+    </g>
+
+    <!-- layer stack -->
+    <g font-size="11">
+      <g transform="translate(24,64)">
+        <rect width="196" height="34" rx="8" fill="#0a1a42" stroke="#ffd60a" stroke-width="1.6"/>
+        <rect class="bar" x="8" y="22" width="150" height="4" rx="2" fill="#ffd60a"/>
+        <text x="10" y="15" fill="#ffd60a" font-weight="700">L7</text><text x="36" y="15" fill="#cfe6ff">DNS · NTP · proxy</text>
+        <text x="186" y="15" fill="#ffd60a" text-anchor="end">▲</text>
+      </g>
+      <g transform="translate(24,106)">
+        <rect width="196" height="34" rx="8" fill="#0a1a42" stroke="#0057ff" stroke-width="1.6"/>
+        <rect class="bar" x="8" y="22" width="170" height="4" rx="2" fill="url(#barg)"/>
+        <text x="10" y="15" fill="#00b3ff" font-weight="700">L4</text><text x="36" y="15" fill="#cfe6ff">ports · firewall</text>
+        <text x="186" y="15" fill="#39ff14" text-anchor="end">✔</text>
+      </g>
+      <g transform="translate(24,148)">
+        <rect width="196" height="34" rx="8" fill="#0a1a42" stroke="#0057ff" stroke-width="1.6"/>
+        <rect class="bar" x="8" y="22" width="176" height="4" rx="2" fill="url(#barg)"/>
+        <text x="10" y="15" fill="#00b3ff" font-weight="700">L3</text><text x="36" y="15" fill="#cfe6ff">DHCP · gateway · MTU</text>
+        <text x="186" y="15" fill="#39ff14" text-anchor="end">✔</text>
+      </g>
+      <g transform="translate(24,190)">
+        <rect width="196" height="34" rx="8" fill="#0a1a42" stroke="#0057ff" stroke-width="1.6"/>
+        <rect class="bar" x="8" y="22" width="164" height="4" rx="2" fill="url(#barg)"/>
+        <text x="10" y="15" fill="#00b3ff" font-weight="700">L2</text><text x="36" y="15" fill="#cfe6ff">ARP · VLAN · MAC</text>
+        <text x="186" y="15" fill="#39ff14" text-anchor="end">✔</text>
+      </g>
+      <g transform="translate(24,232)">
+        <rect width="196" height="34" rx="8" fill="#0a1a42" stroke="#0057ff" stroke-width="1.6"/>
+        <rect class="bar" x="8" y="22" width="180" height="4" rx="2" fill="url(#barg)"/>
+        <text x="10" y="15" fill="#00b3ff" font-weight="700">L1</text><text x="36" y="15" fill="#cfe6ff">link · duplex · Wi-Fi</text>
+        <text x="186" y="15" fill="#39ff14" text-anchor="end">✔</text>
+      </g>
+    </g>
+
+    <!-- ring gauge -->
+    <circle cx="305" cy="150" r="62" fill="none" stroke="#0a1a42" stroke-width="10"/>
+    <g class="spin">
+      <circle cx="305" cy="150" r="62" fill="none" stroke="url(#ring)" stroke-width="10" stroke-linecap="round" stroke-dasharray="260 130" filter="url(#glow)"/>
+    </g>
+    <g class="spin2">
+      <circle cx="305" cy="150" r="46" fill="none" stroke="#00b3ff" stroke-width="2" stroke-dasharray="4 8" opacity=".8"/>
+    </g>
+    <text x="305" y="156" font-size="26" font-weight="700" fill="#ffffff" text-anchor="middle" filter="url(#glow)">360°</text>
+    <text x="305" y="174" font-size="9.5" fill="#00b3ff" text-anchor="middle" letter-spacing="1">FULL SCAN</text>
+    <g fill="#39ff14" class="glowp">
+      <circle cx="305" cy="80" r="3"/><circle cx="375" cy="150" r="3"/><circle cx="305" cy="220" r="3"/><circle cx="235" cy="150" r="3"/>
+    </g>
+
+    <!-- AI engine strip -->
+    <g transform="translate(24,284)">
+      <rect width="352" height="26" rx="8" fill="#08122e" stroke="#00b3ff" stroke-width="1.4"/>
+      <text x="12" y="17" font-size="11" fill="#00b3ff">offline AI engine</text>
+      <text x="340" y="17" font-size="11" fill="#39ff14" text-anchor="end">rules → root cause</text>
+    </g>
+
+    <!-- root cause banner -->
+    <g transform="translate(24,322)">
+      <rect width="352" height="70" rx="12" fill="#06142b" stroke="#39ff14" stroke-width="2.4" filter="url(#glow)"/>
+      <text x="16" y="24" font-size="11" fill="#39ff14" letter-spacing="1">ROOT CAUSE FOUND</text>
+      <text x="16" y="44" font-size="11.5" fill="#ffffff">symptoms hidden · steps prioritized</text>
+      <rect x="16" y="50" width="132" height="14" rx="7" fill="#39ff14"/>
+      <text x="82" y="60.5" font-size="9.5" font-weight="700" fill="#050b1f" text-anchor="middle">COPY FIX COMMAND</text>
+      <text x="338" y="60" font-size="10" fill="#00b3ff" text-anchor="end">$ _<tspan class="blink">█</tspan></text>
+    </g>
+  </g>
+  <rect x="1.5" y="1.5" width="397" height="417" rx="21" fill="none" stroke="#00b3ff" stroke-width="3" opacity=".9"/>
+</svg>

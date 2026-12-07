@@ -1,7 +1,78 @@
+<img src="https://capsule-render.vercel.app/api?type=waving&height=200&color=0:0057FF,55:00B3FF,100:39FF14&text=NetGit&fontColor=050B1F&fontSize=64&fontAlignY=38&animation=fadeIn&desc=From%20%22it%27s%20the%20Wi-Fi%22%20to%20an%20actual%20root%20cause&descColor=050B1F&descSize=19&descAlignY=60" width="100%" alt="Gradient wave header for NetGit"/>
+
+<img align="right" src="./assets/readme-hero.svg" width="340" alt="Electric blue and neon green diagnostic HUD with a Layer 1 to 7 status stack and a 360 degree ring gauge"/>
+
 # NetGit
+
+### Your network is acting up. NetGit already knows why.
 
 **Network Diagnostic & AI Troubleshooting Advisor** for IT support engineers, on Windows and Linux.
 NetGit is read-only: it never changes system settings. Fix commands are shown for you to review and copy.
+
+- 🩺 **Read-only by design:** it diagnoses, then hands you the fix command to review. It never changes a setting
+- 🧠 **Offline AI engine:** ordered causal rules pick the root cause and hide the symptoms it already explains
+- 📡 **360° scan:** 23 core checks from Layer 1 to Layer 7, plus Nmap and Wireshark pages when you need them
+- 🔐 **Verify before you run:** SHA-256 checks built into the app and the CLI
+
+![Version](https://img.shields.io/badge/VERSION-v4.0.0-0057FF?style=for-the-badge)
+![Windows](https://img.shields.io/badge/Windows_10%2F11-00B3FF?style=for-the-badge&logo=windows&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux_x86--64-39FF14?style=for-the-badge&logo=linux&logoColor=black)
+![Python](https://img.shields.io/badge/Python_3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![CustomTkinter](https://img.shields.io/badge/CustomTkinter-0057FF?style=for-the-badge)
+![Nmap](https://img.shields.io/badge/Nmap-4682B4?style=for-the-badge)
+![Wireshark](https://img.shields.io/badge/Wireshark-1679A7?style=for-the-badge&logo=wireshark&logoColor=white)
+![PyInstaller](https://img.shields.io/badge/PyInstaller-39FF14?style=for-the-badge&logoColor=black)
+![License](https://img.shields.io/badge/LICENSE-Proprietary-050B1F?style=for-the-badge)
+
+<br clear="all"/>
+
+<div align="center">
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=21&duration=3000&pause=900&color=39FF14&background=050B1F&center=true&vCenter=true&width=760&height=56&lines=Diagnose+Layer+1+to+7+in+one+scan;Read-only.+Offline-first.+Zero+telemetry;Root+cause+first%2C+fix+command+second;Verify+every+download+with+SHA-256" alt="Animated typing text for NetGit"/>
+</div>
+
+---
+
+## 🧭 How NetGit Thinks
+
+One scan runs only the modules you tick, collects structured facts from the local machine, and hands them to a rules engine that works from the lowest layer up.
+
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#0a1a42','primaryTextColor':'#E6F2FF','primaryBorderColor':'#00B3FF','lineColor':'#39FF14','tertiaryColor':'#050B1F','edgeLabelBackground':'#050B1F','fontFamily':'monospace'}}}%%
+flowchart TB
+    ENG(["👤 IT engineer"]) --> UI["🖥️ Desktop app or CLI<br/>app.py · cli.py"]
+    UI --> SCAN["🧭 Scanner<br/>ticked modules or preset"]
+    SCAN --> RUN["⚙️ Runner · read-only<br/>all OS calls in one place"]
+
+    RUN --> L12["📡 L1/L2<br/>adapter, duplex, ARP, VLAN, Wi-Fi"]
+    RUN --> L3["📡 L3<br/>DHCP, gateway, MTU, 5-hop trace, IPv6"]
+    RUN --> L4["📡 L4 / OS<br/>firewall, services, outbound ports, reboot"]
+    RUN --> L7["📡 L7<br/>DNS vs raw IP, hosts, NTP, proxy, VPN"]
+    L12 --> REP["📋 ScanReport<br/>structured facts"]
+    L3 --> REP
+    L4 --> REP
+    L7 --> REP
+
+    REP --> AI["🧠 Offline AI engine<br/>ordered causal rules"]
+    AI --> DX["🎯 Root cause + prioritized steps<br/>explained symptoms are hidden"]
+    DX --> FIX["📎 Copy Fix Command<br/>shown for review, never run"]
+    DX --> OUT["📤 Reports<br/>PDF · HTML · TXT · JSON<br/>anonymized by default"]
+
+    UI -.-> TOOLS["🛠️ Optional tools<br/>Nmap · TShark · AbuseIPDB · VirusTotal"]
+    UI -.-> WATCH["📈 Watch Mode · Compare PCs"]
+
+    classDef blue fill:#0057FF,stroke:#E6F2FF,color:#ffffff,stroke-width:2px;
+    classDef cyan fill:#00B3FF,stroke:#050B1F,color:#050B1F,stroke-width:2px;
+    classDef green fill:#39FF14,stroke:#050B1F,color:#050B1F,stroke-width:2px;
+    classDef dark fill:#0a1a42,stroke:#00B3FF,color:#E6F2FF,stroke-width:2px;
+    class ENG,UI blue;
+    class SCAN,RUN,REP cyan;
+    class AI,DX,FIX,OUT green;
+    class L12,L3,L4,L7,TOOLS,WATCH dark;
+```
+
+**Where to look in the code:** `core/runner.py` is the only place that talks to the OS, `core/checks/` holds the telemetry checks, and `engine/rules.py` holds the causal rules. Each rule can carry a `fix_command` and declares which downstream symptoms it explains, so the report shows one root cause instead of a pile of alerts.
+
+---
 
 ## Install
 
@@ -268,3 +339,22 @@ tests/          simulated-network scenarios and Windows smoke tests
 ## License
 
 Proprietary. See [LICENSE_AND_PRIVACY.txt](LICENSE_AND_PRIVACY.txt).
+
+---
+
+## 📊 Repo Vibes
+
+<div align="center">
+
+<img src="https://github-readme-stats.vercel.app/api/pin/?username=siyaskc&repo=NetGit&title_color=0057FF&text_color=E6F2FF&icon_color=39FF14&bg_color=050B1F&border_color=0057FF" alt="Repository card for NetGit"/>
+<img src="https://github-readme-stats.vercel.app/api/top-langs/?username=siyaskc&layout=compact&langs_count=6&title_color=0057FF&text_color=E6F2FF&bg_color=050B1F&border_color=0057FF" alt="Top languages card"/>
+
+![Last commit](https://img.shields.io/github/last-commit/siyaskc/NetGit?style=for-the-badge&color=0057FF&labelColor=050B1F)
+![Repo size](https://img.shields.io/github/repo-size/siyaskc/NetGit?style=for-the-badge&color=39FF14&labelColor=050B1F)
+![Top language](https://img.shields.io/github/languages/top/siyaskc/NetGit?style=for-the-badge&color=0057FF&labelColor=050B1F)
+
+</div>
+
+Made by [Siyas](https://github.com/siyaskc) · [Portfolio](https://siyas.vercel.app/) · [NetGit website](https://net-git.pages.dev)
+
+<img src="https://capsule-render.vercel.app/api?type=waving&section=footer&height=120&color=0:39FF14,50:00B3FF,100:0057FF" width="100%" alt="Gradient wave footer"/>
