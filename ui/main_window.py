@@ -84,7 +84,7 @@ class NetGitApp(ctk.CTk):
         self.grid_rowconfigure(3, weight=1)
         self._checking = False
         self.sidebar = Sidebar(self, self.show, lambda: self.check_updates(manual=True), self._set_update_check,
-                               self.store.setting("update_check"))
+                               self.store.setting("update_check"), self.open_verify)
         self.sidebar.grid(row=0, column=0, rowspan=4, sticky="nsw")
         ctk.CTkFrame(self, width=1, fg_color=t.BORDER_STRONG, corner_radius=0).grid(row=0, column=1, rowspan=4, sticky="ns")
         self.header = Header(self, self.refresh_info, is_elevated())
@@ -92,7 +92,7 @@ class NetGitApp(ctk.CTk):
         ctk.CTkFrame(self, height=1, fg_color=t.BORDER, corner_radius=0).grid(row=1, column=2, sticky="ew")
         container = ctk.CTkFrame(self, fg_color=t.BG, corner_radius=0)
         container.grid(row=3, column=2, sticky="nsew")
-        self.banner = UpdateBanner(self, self.open_release, lambda: self.banner.grid_remove())
+        self.banner = UpdateBanner(self, self.open_release, lambda: self.banner.grid_remove(), self.open_verify)
         container.grid_columnconfigure(0, weight=1)
         container.grid_rowconfigure(0, weight=1)
         self.views = {key: cls(container, self) for key, cls in VIEWS.items()}
@@ -133,6 +133,16 @@ class NetGitApp(ctk.CTk):
             text = "Update available" if update else "Check failed. Retry" if error else "You're up to date"
             self.sidebar.update_button.configure(text=text, state="normal")
             self.after(6000, lambda: self.sidebar.update_button.configure(text=CHECK_LABEL))
+
+    def open_verify(self, update=None):
+        """The checksum dialog: hashes a downloaded file here and compares it with the published values."""
+        from .verify_dialog import VerifyDialog
+        existing = getattr(self, "verify_dialog", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift()
+            return existing
+        self.verify_dialog = VerifyDialog(self, self.http, update or getattr(self.banner, "update_info", None))
+        return self.verify_dialog
 
     def open_release(self, update):
         if update:
