@@ -196,8 +196,13 @@ def check_nmap_page(app) -> None:
     assert "Could not start Nmap" in view.status.cget("text")
     view.show_outcome(ScanOutcome(parse_xml(XML), "nmap -sV", 3.2))
     assert len(view.table.get_children()) == 1
+    assert view.anonymize.get()                                  # exports are anonymized by default
+    view.copy_csv()
+    assert "192.168.10.20" not in app.clipboard_get() and "PRIVATE-IP" in app.clipboard_get()
+    view.anonymize.set(False)
     view.copy_csv()
     assert "192.168.10.20" in app.clipboard_get()
+    view.anonymize.set(True)
 
 
 def check_wireshark_page(app) -> None:
@@ -281,6 +286,43 @@ def check_connectors_page(app, http) -> None:
     assert not app.store.has("webhook_url") and not app.store.setting("sync_auto")
 
 
+def check_verify(app, http) -> None:
+    """The checksum dialog: opened from the banner, hashes a file here and compares it with the release."""
+    import hashlib
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as folder:
+        good = Path(folder) / "netgit.exe"
+        good.write_bytes(b"official build")
+        sums = {"netgit.exe": hashlib.sha256(b"official build").hexdigest()}
+        assert app.sidebar.verify_button.winfo_exists()
+        dialog = app.banner.verify_button.invoke() or app.verify_dialog
+        assert app.open_verify() is dialog                      # one dialog at a time
+        dialog.update_info = type(app.banner.update_info)("99.0.0", "https://example.invalid", sums)
+        calls = len(http.calls)
+        dialog._picker = lambda **kwargs: str(good)
+        dialog.choose()
+        dialog.start()
+        pump(app, lambda: dialog.result is not None)
+        assert dialog.result.ok and dialog.badge.cget("text") == "VERIFIED", dialog.result
+        assert len(http.calls) == calls                         # the release's own checksums: no extra request
+        good.write_bytes(b"tampered build")
+        dialog.start()
+        pump(app, lambda: dialog.result is not None and not dialog.result.ok)
+        assert dialog.badge.cget("text") == "MISMATCH" and "DO NOT RUN" in dialog.message.cget("text")
+        dialog.expected.insert(0, hashlib.sha256(b"tampered build").hexdigest().upper())
+        dialog.start()
+        pump(app, lambda: dialog.result.ok)                     # a pasted value is checked with no network at all
+        assert len(http.calls) == calls
+        dialog.expected.delete(0, "end")
+        dialog.expected.insert(0, "not a hash")
+        dialog.start()
+        assert "not a SHA-256" in dialog.status.cget("text")
+        dialog.close()
+        app.update()
+        assert not dialog.winfo_exists()
+
+
 def check_updates(app, http) -> None:
     button = app.sidebar.update_button
     pump(app, lambda: not app._checking)
@@ -291,6 +333,7 @@ def check_updates(app, http) -> None:
     app.check_updates(manual=True)
     pump(app, lambda: app.banner.winfo_ismapped())
     assert "99.0.0" in app.banner.message.cget("text")
+    check_verify(app, http)
     app.banner.grid_remove()
     http.status["api.github.com"] = 500
     app.check_updates(manual=True)

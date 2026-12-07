@@ -114,6 +114,11 @@ class NmapView(View):
         set_text(self.detail, "Select a row to see script output and details.")
         actions = ctk.CTkFrame(results, fg_color="transparent")
         actions.grid(row=2, column=0, columnspan=2, sticky="e", padx=10, pady=(0, 10))
+        self.anonymize = ctk.BooleanVar(master=self, value=True)
+        ctk.CTkCheckBox(actions, text="Anonymize exports", variable=self.anonymize, font=t.font(12),
+                        text_color=t.TEXT, fg_color=t.ACCENT, hover_color=t.ACCENT_HOVER,
+                        border_color=t.BORDER_STRONG, checkbox_width=18, checkbox_height=18,
+                        border_width=2, corner_radius=4).pack(side="left", padx=(4, 10))
         self.copy_button = secondary_button(actions, "Copy Table (CSV)", self.copy_csv, width=140)
         self.copy_button.pack(side="left", padx=4)
         self.save_button = secondary_button(actions, "Save CSV\u2026", self.save_csv)
@@ -272,7 +277,7 @@ class NmapView(View):
             set_text(self.detail, self.details.get(chosen[0], ""))
 
     def copy_csv(self):
-        self._clipboard(nmap.to_csv(self.hosts))
+        self._clipboard(nmap.to_csv(self.hosts, self.anonymize.get()))
 
     def save_csv(self):
         path = filedialog.asksaveasfilename(parent=self, defaultextension=".csv",
@@ -281,7 +286,7 @@ class NmapView(View):
             return
         try:
             with open(path, "w", encoding="utf-8-sig", newline="") as handle:
-                handle.write(nmap.to_csv(self.hosts))
+                handle.write(nmap.to_csv(self.hosts, self.anonymize.get()))
         except OSError as exc:
             self._say(f"Could not save: {exc}", t.FAIL[1])
             return

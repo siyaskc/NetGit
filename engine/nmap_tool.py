@@ -26,6 +26,7 @@ INSTALL_COMMAND = ("winget install --id Insecure.Nmap -e" if IS_WINDOWS
                    else "sudo apt install nmap     # or your distribution's package manager")
 MAX_TARGETS = 8
 MIN_PREFIX = 20          # largest block accepted: 4096 addresses
+MAX_XML_BYTES = 32 * 1024 * 1024      # a scan of 4096 hosts is a few MB; this only stops runaway output
 
 
 @dataclass(frozen=True)
@@ -182,8 +183,16 @@ def parse_xml(text: str) -> list[Host]:
     start = text.find("<?xml")
     if start < 0:
         raise ValueError("Nmap produced no XML output.")
+    if len(text) > MAX_XML_BYTES:
+        raise ValueError("Nmap produced more output than NetGit will read.")
+    document = text[start:].strip()
+    # Nmap writes a bare '<!DOCTYPE nmaprun>'. Anything with an internal subset or external id is not
+    # Nmap's: refusing it closes the entity-expansion tricks a hostile device could try to smuggle through.
+    doctype = re.search(r"<!DOCTYPE([^>]*)>?", document[:4000], re.IGNORECASE)
+    if "<!ENTITY" in document.upper() or (doctype and not re.fullmatch(r"\s+nmaprun\s*", doctype.group(1))):
+        raise ValueError("Nmap output contained an unexpected DTD and was rejected.")
     try:
-        root = ET.fromstring(text[start:].strip())
+        root = ET.fromstring(document)
     except ET.ParseError as exc:
         raise ValueError(f"Nmap output was incomplete: {exc}") from exc
     hosts = []
@@ -267,7 +276,12 @@ class NmapScan:
         err: list[str] = []
 
         def drain(stream, sink, report):
+            size = 0
             for line in stream:
+                size += len(line)
+                if size > MAX_XML_BYTES:
+                    self._process.kill()          # runaway output: stop the scan instead of filling memory
+                    return
                 sink.append(line)
                 match = report and self._PERCENT.search(line)
                 if match:
@@ -313,7 +327,13 @@ def _safe_cell(value) -> str:
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
-def to_csv(hosts: list) -> str:
+def to_csv(hosts: list, anonymize: bool = True) -> str:
+    """The results table. Addresses, MACs, host names and anything token-like are masked unless asked not to."""
+    if anonymize:
+        from core.redact import ReportAnonymizer
+        mask = ReportAnonymizer({h.hostname: "HOSTNAME" for h in hosts if h.hostname}).text
+    else:
+        mask = str
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(["address", "hostname", "mac", "vendor", "os", "port", "protocol", "state",
@@ -324,5 +344,5 @@ def to_csv(hosts: list) -> str:
             extra = ([port.number, port.protocol, port.state, port.service, port.version,
                       "yes" if port.vulnerable else ""] if port
                      else ["", "", host.state, "", "", "yes" if host.vulnerable else ""])
-            writer.writerow([_safe_cell(v) for v in base + extra])
+            writer.writerow([_safe_cell(mask(str(v))) for v in base + extra])
     return buffer.getvalue()

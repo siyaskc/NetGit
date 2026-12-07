@@ -153,9 +153,11 @@ def parse_tls_targets(text: str) -> list[tuple[str, int]]:
     found = []
     for item in text.replace(",", " ").split():
         host, _, port = item.partition(":")
-        if not is_valid_target(host) or (port and not (port.isdigit() and 0 < int(port) < 65536)):
+        # isascii() first: str.isdigit() accepts characters such as '\u00b2' that int() then rejects
+        if not is_valid_target(host) or (port and not (port.isascii() and port.isdigit() and 0 < int(port) < 65536)):
             raise ValueError(f"'{item}' is not a valid host or host:port.")
         found.append((host, int(port or 443)))
+    found = list(dict.fromkeys(found))
     if len(found) > MAX_TARGETS:
         raise ValueError(f"Use at most {MAX_TARGETS} targets.")
     return found
@@ -278,9 +280,9 @@ def audit(custom: list[tuple[str, int]] = (), public: tuple[str, ...] = DEFAULT_
         progress(f"Checking certificate of {host}")
         try:
             results.append(judge(host, port, shaker(host, port), is_public))
-        except OSError as exc:
+        except (OSError, ValueError) as exc:        # ValueError: a name the resolver or IDNA codec refuses
             results.append(_finding(
                 Status.SKIP, f"tls_{host}_{port}", f"Certificate: {host}",
-                f"Could not connect to {host}:{port} ({exc.strerror or type(exc).__name__}).",
+                f"Could not connect to {host}:{port} ({getattr(exc, 'strerror', None) or type(exc).__name__}).",
                 facts={"public_target": is_public, "sensitive": {} if is_public else {host: "SERVER"}}))
     return [summarize(results), *results]

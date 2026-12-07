@@ -116,3 +116,15 @@ class Redactor(Anonymizer):
         value = self._secrets_and_paths(value)
         value = super().text(value)
         return _FQDN.sub(self._name, value)
+
+
+class ReportAnonymizer(Redactor):
+    """Report exports: the report anonymizer's address rules (well-known public DNS stays readable so the
+    report still makes sense) plus the strict scrubbing of tokens, passwords, e-mail addresses, webhook
+    URLs and user names inside local paths. Host names are masked by the secrets NetGit collects."""
+
+    _ipv4 = Anonymizer._ipv4
+    _ipv6 = Anonymizer._ipv6
+
+    def text(self, value: str) -> str:
+        return Anonymizer.text(self, self._secrets_and_paths(value))

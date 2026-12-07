@@ -1,33 +1,32 @@
 name: Release
-# Manual only: Actions tab > Release > Run workflow
+# Manual only: Actions tab > Release > Run workflow.
+# With "publish_release" off (the default) this is a complete dry run: everything is built, tested and
+# checksummed and the files stay downloadable as workflow artifacts, but no GitHub Release is created.
 on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Also publish a GitHub Release with the installer"
+        description: "Also publish a GitHub Release (installer, portable exe, Linux binary, SHA256SUMS.txt)"
         type: boolean
-        default: true
+        default: false
+# Least privilege: jobs only read the repository. Only the final publish job may write, and only to Releases.
 permissions:
   contents: read
 concurrency:
   group: release
 jobs:
-  build:
+  build-windows:
     runs-on: windows-latest
     timeout-minutes: 20
-    outputs:
-      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           architecture: x64
           cache: pip
-      - name: Read the app version
-        id: version
-        shell: bash
-        run: echo "version=$(python -c 'from core import __version__; print(__version__)')" >> "$GITHUB_OUTPUT"
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Unit tests
@@ -72,48 +71,139 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: NetGit-Setup
-          path: |
-            Output/NetGit-Setup-v*.exe
-            dist/SHA256SUMS.txt
+          name: windows-installer
+          path: Output/NetGit-Setup-v*.exe
           if-no-files-found: error
+          retention-days: 14
       - name: Upload portable executable
         uses: actions/upload-artifact@v4
         with:
-          name: netgit-portable
-          path: |
-            dist/netgit.exe
-            dist/SHA256SUMS.txt
+          name: windows-portable
+          path: dist/netgit.exe
           if-no-files-found: error
+          retention-days: 14
+
+  build-linux:
+    # the oldest supported runner image, so the binary runs on current and older distributions alike
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+          cache: pip
+      - name: System packages (virtual display, Tk, network tools used by the checks)
+        run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk iproute2 iputils-ping
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Unit tests
+        run: python -m unittest -v
+      - name: UI test (simulated network)
+        run: xvfb-run -a python -m tests.ui_smoke
+        timeout-minutes: 5
+      - name: Build netgit-linux-x86_64
+        run: python build.py --linux
+      - name: Verify the packaged binary starts, scans and exports
+        timeout-minutes: 6
+        run: |
+          chmod +x dist/netgit-linux-x86_64
+          NETGIT_DEBUG=1 xvfb-run -a dist/netgit-linux-x86_64 --self-test
+          echo "Packaged app self-test passed"
+      - name: Upload Linux binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-binary
+          path: dist/netgit-linux-x86_64
+          if-no-files-found: error
+          retention-days: 14
+
+  checksums:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Read the app version
+        id: version
+        run: echo "version=$(python -c 'from core import __version__; print(__version__)')" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*"
+          path: release
+          merge-multiple: true
+      - name: Check the release contains exactly the expected files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ls -l release
+          expected="NetGit-Setup-v${VERSION}.exe
+          netgit-linux-x86_64
+          netgit.exe"
+          actual=$(LC_ALL=C ls release)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Unexpected release files. Expected:"; echo "$expected"; echo "Found:"; echo "$actual"
+            exit 1
+          fi
+      - name: Write SHA256SUMS.txt and verify it with sha256sum
+        run: |
+          python build.py --checksums release/NetGit-Setup-v*.exe release/netgit.exe release/netgit-linux-x86_64 \
+            --out release/SHA256SUMS.txt
+          cat release/SHA256SUMS.txt
+          (cd release && sha256sum --check --strict SHA256SUMS.txt)
+          test "$(wc -l < release/SHA256SUMS.txt)" -eq 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
 
   publish:
-    needs: build
+    needs: checksums
     if: ${{ inputs.publish_release }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: "*"
-          path: files
-          merge-multiple: true
+          name: release-files
+          path: release
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.checksums.outputs.version }}
         run: |
+          (cd release && sha256sum --check --strict SHA256SUMS.txt)
           # the in-app update checker compares this tag with its own version
           TAG="v$VERSION"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Release $TAG already exists. Raise __version__ (and installer.iss) before publishing again."
             exit 1
           fi
-          setup=$(find files -name 'NetGit-Setup-v*.exe' | head -n1)
-          exe=$(find files -name 'netgit.exe' | head -n1)
-          sums=$(find files -name 'SHA256SUMS.txt' | head -n1)
-          gh release create "$TAG" "$setup" "$exe" "$sums" \
+          grep -q "$VERSION" RELEASE_NOTES.md || { echo "::error::RELEASE_NOTES.md does not mention $VERSION"; exit 1; }
+          {
+            cat RELEASE_NOTES.md
+            printf '\n## SHA-256 checksums\n\nBuilt from commit %s. The same values are in SHA256SUMS.txt.\n\n```\n' "$GITHUB_SHA"
+            cat release/SHA256SUMS.txt
+            printf '```\n'
+          } > notes.md
+          gh release create "$TAG" release/NetGit-Setup-v*.exe release/netgit.exe release/netgit-linux-x86_64 \
+            release/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "NetGit $VERSION" \
-            --notes "Built from commit $GITHUB_SHA. The executables are not code-signed, so Windows SmartScreen may warn. Check SHA256SUMS.txt."
+            --title "NetGit $VERSION" --notes-file notes.md

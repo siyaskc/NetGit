@@ -6,6 +6,7 @@ drop TCP are still listed. Only private address ranges can be swept.
 from __future__ import annotations
 
 import ipaddress
+import queue
 import socket
 import struct
 import threading
@@ -21,6 +22,10 @@ from core.runner import IS_WINDOWS
 PORTS = {21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 135: "MS RPC",
          139: "NetBIOS", 443: "HTTPS", 445: "SMB", 3389: "RDP", 8080: "HTTP alternate"}
 MAX_HOSTS = 1024
+MAX_WORKERS = 256          # sockets in flight at once, whatever a caller asks for
+NAME_WORKERS = 32          # reverse lookups run in a small pool, never one thread per host
+PRIVATE_RANGES = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+                                                          "169.254.0.0/16"))
 # port -> (status, why it matters, what to do)
 RISKS = {
     23: (Status.FAIL, "Telnet sends passwords in clear text.",
@@ -47,7 +52,8 @@ def parse_sweep_targets(text: str) -> list[str]:
             network = ipaddress.IPv4Network(item, strict=False)
         except ValueError:
             raise TargetError(f"'{item}' is not an IPv4 address or subnet.") from None
-        if not (network.is_private or network.is_link_local):
+        # RFC 1918 and link-local only. ipaddress.is_private also admits 0/8, 127/8, 192.0.2/24, 240/4 and so on
+        if not any(network.subnet_of(allowed) for allowed in PRIVATE_RANGES):
             raise TargetError(f"{item} is not a private network. The built-in sweep only scans local ranges.")
         if network.num_addresses > MAX_HOSTS:
             raise TargetError(f"{item} is too large; use /22 or smaller.")
@@ -147,9 +153,11 @@ class SweepOutcome:
 class Sweep:
     def __init__(self, targets: list[str], local_subnet: str = "", ports=tuple(PORTS), arp=None,
                  probe=probe_port, namer=reverse_name, workers: int = 128, name_timeout: float = 5.0):
-        self.targets, self.ports = list(targets), tuple(ports)
+        self.targets = list(targets)
+        self.ports = tuple(dict.fromkeys(p for p in ports if isinstance(p, int) and 0 < p < 65536))
         self.arp = arp if arp is not None else (arp_lookup if IS_WINDOWS else None)
-        self.probe, self.namer, self.workers, self.name_timeout = probe, namer, workers, name_timeout
+        self.probe, self.namer, self.name_timeout = probe, namer, name_timeout
+        self.workers = max(1, min(int(workers), MAX_WORKERS))
         try:
             self.local = ipaddress.IPv4Network(local_subnet, strict=False) if local_subnet else None
         except ValueError:
@@ -162,7 +170,12 @@ class Sweep:
     def _parallel(self, function, jobs, progress, label):
         """Yields (job, result). Stops handing out work once cancelled."""
         def guarded(job):
-            return None if self.cancelled.is_set() else function(*job)
+            if self.cancelled.is_set():
+                return None
+            try:
+                return function(*job)
+            except Exception:      # one broken probe (a failed ARP call, say) must not abort the whole sweep
+                return None
 
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
             futures = {pool.submit(guarded, job): job for job in jobs}
@@ -174,13 +187,27 @@ class Sweep:
                     yield futures[future], result
 
     def _names(self, hosts: dict) -> None:
-        # name lookups cannot be interrupted, so daemon threads and one shared deadline
+        """Reverse lookups cannot be interrupted, so a few daemon workers share one deadline."""
         found: dict = {}
-        threads = [threading.Thread(target=lambda ip=ip: found.__setitem__(ip, self.namer(ip)), daemon=True)
-                   for ip in hosts]
+        pending: queue.Queue = queue.Queue()
+        for ip in hosts:
+            pending.put(ip)
+
+        def work():
+            while time.monotonic() < deadline:
+                try:
+                    ip = pending.get_nowait()
+                except queue.Empty:
+                    return
+                try:
+                    found[ip] = self.namer(ip)
+                except Exception:
+                    found[ip] = ""
+
+        deadline = time.monotonic() + self.name_timeout
+        threads = [threading.Thread(target=work, daemon=True) for _ in range(min(NAME_WORKERS, len(hosts)))]
         for thread in threads:
             thread.start()
-        deadline = time.monotonic() + self.name_timeout
         for thread in threads:
             thread.join(max(0.0, deadline - time.monotonic()))
         for ip, name in list(found.items()):

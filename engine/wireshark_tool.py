@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -138,9 +139,21 @@ def capture_folder() -> Path:
     return base / "NetGit" / "captures"           # private to the user: /tmp is shared and guessable
 
 
+def _require_private(folder: Path) -> None:
+    """On Linux the folder must be ours, a real directory (not a link) and closed to other users."""
+    if IS_WINDOWS:
+        return
+    info = folder.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+        raise OSError(f"{folder} is not a private folder owned by you; refusing to write captures there.")
+    if info.st_mode & 0o077:
+        os.chmod(folder, 0o700)
+
+
 def new_capture_path(filter_key: str, folder: Path | None = None) -> Path:
     folder = folder or capture_folder()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _require_private(folder)
     old = sorted(folder.glob("netgit-*.pcap"), key=lambda p: (p.stat().st_mtime, p.name))
     for path in old[:max(0, len(old) - KEEP_CAPTURES + 1)]:
         try:
@@ -194,9 +207,13 @@ class Capture:
             try:
                 # output goes to a file so a chatty child can never fill a pipe and stall
                 log = tempfile.TemporaryFile()
+            except OSError as exc:
+                return f"Could not start the capture: {exc}"
+            try:
                 self._process = self._popen(self.command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                             **_hidden())
             except OSError as exc:
+                log.close()
                 return f"Could not start the capture: {exc}"
         deadline = time.monotonic() + self.seconds + 20
         timed_out = False
@@ -209,13 +226,23 @@ class Capture:
             log.seek(0)
             messages = log.read().decode("utf-8", errors="replace").strip()
         if self.cancelled:
+            self._discard_partial()
             return ""
         if timed_out:
+            self._discard_partial()
             return "The capture did not stop on time and was ended."
         if self._process.returncode != 0 or not self.path.is_file():
+            self._discard_partial()
             last = (messages.splitlines() or ["dumpcap reported an error"])[-1]
             return f"Capture failed: {last}"
         return ""
+
+    def _discard_partial(self) -> None:
+        """A capture that did not finish is of no use and may hold traffic: do not leave it behind."""
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 # -- decoding ----------------------------------------------------------------
@@ -229,7 +256,8 @@ FIELDS = (
 
 
 def decode_command(tools: Tools, path: Path) -> list[str]:
-    command = [tools.tshark, "-n", "-r", str(path), "-c", str(MAX_PACKETS), "-T", "fields",
+    # an absolute path can never be read by tshark as an option
+    command = [tools.tshark, "-n", "-r", os.path.abspath(os.fspath(path)), "-c", str(MAX_PACKETS), "-T", "fields",
                "-E", "separator=/t", "-E", "occurrence=f"]
     for name in FIELDS:
         command += ["-e", name]

@@ -38,6 +38,8 @@ DEFAULTS = {"supabase_url": "", "alert_auto": False, "alert_anonymize": False,
             "ai_cloud": False, "ai_notice_ack": False, "ai_provider": "gemini", "ai_model": "gemini-2.5-flash",
             "ai_endpoint": ""}
 MAX_LOOKUPS = 20
+MAX_CONFIG_BYTES = 1_000_000       # the real file is a few KB; refuse to parse anything absurd
+MAX_SETTING_CHARS = 2048
 SUPABASE_TABLE = "netgit_reports"
 LAYER = "Threat intelligence"
 
@@ -255,10 +257,15 @@ class ConfigStore:
             except OSError:
                 pass
         try:
+            if self.path.stat().st_size > MAX_CONFIG_BYTES:
+                raise ValueError("file too large")
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            secrets = {k: str(v) for k, v in data.get("secrets", {}).items() if k in SECRETS}
+            secrets = {k: v for k, v in data.get("secrets", {}).items() if k in SECRETS and isinstance(v, str)}
             saved = data.get("settings", {})
-            settings = {k: type(v)(saved[k]) for k, v in DEFAULTS.items() if k in saved}
+            # strict types: bool("false") is True, so a hand-edited value must never be coerced into a consent flag
+            settings = {k: saved[k] for k, v in DEFAULTS.items()
+                        if k in saved and type(saved[k]) is type(v)
+                        and (not isinstance(v, str) or len(saved[k]) <= MAX_SETTING_CHARS)}
         except (OSError, ValueError, AttributeError, TypeError) as exc:
             self.warning = f"The saved settings could not be read ({type(exc).__name__}); starting empty."
             try:
@@ -271,6 +278,7 @@ class ConfigStore:
 
     def save(self) -> None:
         content = json.dumps({"version": 1, "secrets": self._secrets, "settings": self._settings}, indent=2)
+        temporary = None
         try:
             private_dir(self.path.parent)
             handle, temporary = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")     # created 0600
@@ -278,9 +286,18 @@ class ConfigStore:
                 if not IS_WINDOWS:
                     os.fchmod(stream.fileno(), 0o600)
                 stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())          # the old file is replaced only once the new one is on disk
             os.replace(temporary, self.path)
+            temporary = None
         except OSError as exc:
             raise ConnectorError(f"Could not save settings: {exc.strerror or exc}") from exc
+        finally:
+            if temporary:                          # a failed save must not leave an encrypted-keys file behind
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
 
     def has(self, name: str) -> bool:
         return name in self._secrets
@@ -311,6 +328,8 @@ class ConfigStore:
             for name, value in (settings or {}).items():
                 if name not in DEFAULTS:
                     raise KeyError(name)
+                if type(value) is not type(DEFAULTS[name]):
+                    raise ConnectorError(f"Setting {name} has the wrong type.")
                 new_settings[name] = value
             old = self._secrets, self._settings
             self._secrets, self._settings = new_secrets, new_settings

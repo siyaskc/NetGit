@@ -32,6 +32,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def fetch(url: str, timeout: float = 8) -> tuple[int, dict, bytes]:
     """(status, lower-cased headers, first bytes). Redirects are returned, not followed. Raises OSError."""
+    if urlsplit(url).scheme not in ("http", "https"):      # urllib would also open file: and ftp: addresses
+        raise OSError("only http and https addresses are fetched")
     request = urllib.request.Request(url, headers={"User-Agent": "NetGit-Audit"})
     opener = urllib.request.build_opener(_NoRedirect)
     try:
@@ -42,6 +44,31 @@ def fetch(url: str, timeout: float = 8) -> tuple[int, dict, bytes]:
             return exc.code, {k.lower(): v for k, v in exc.headers.items()}, b""
     except (urllib.error.URLError, ValueError) as exc:
         raise OSError(str(getattr(exc, "reason", exc))) from None
+
+
+def safe_redirect(current: str, location: str) -> str:
+    """The next address to follow, or '' if the server's redirect should not be trusted.
+
+    A server we are auditing must not be able to point this PC at its own machine or LAN, or downgrade
+    to plain http: only https addresses with a named host or a public address are followed.
+    """
+    if not location:
+        return ""
+    try:      # a hostile Location header such as 'https://[bad/' makes urllib raise ValueError
+        target = urljoin(current, location)
+        parts = urlsplit(target)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return ""
+    if parts.scheme != "https" or not host or parts.username or parts.password or port not in (None, 443):
+        return ""
+    if host.lower() == (urlsplit(current).hostname or "").lower():
+        return target                    # staying on the site the engineer asked about is always fine
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return "" if host.lower() == "localhost" or host.lower().endswith((".local", ".internal", ".lan")) else target
+    return target if address.is_global else ""
 
 
 def parse_sites(text: str) -> list[str]:
@@ -172,8 +199,8 @@ def security_headers(site: str, get=fetch) -> CheckResult:
     try:
         for _ in range(4):
             status, headers, _ = get(url)
-            target = urljoin(url, headers.get("location", ""))
-            if status not in (301, 302, 303, 307, 308) or not target.startswith("https://"):
+            target = safe_redirect(url, headers.get("location", ""))
+            if status not in (301, 302, 303, 307, 308) or not target:
                 break
             url = target
     except OSError as exc:

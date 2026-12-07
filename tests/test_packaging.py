@@ -14,15 +14,14 @@ class Packaging(unittest.TestCase):
         args = build.pyinstaller_args()
         for flag in ("--onefile", "--noconsole", "--uac-admin", "--icon", "--collect-all"):
             self.assertIn(flag, args)
-        self.assertEqual(build.SETUP.name, "NetGit-Setup-v3.0.exe")
-        self.assertIn(f'#define ShortVersion "{build.SHORT_VERSION}"',
-                      (ROOT / "installer.iss").read_text(encoding="utf-8"))
+        self.assertEqual(build.SETUP.name, "NetGit-Setup-v4.0.0.exe")
+        self.assertEqual(build.LINUX_NAME, "netgit-linux-x86_64")
 
     def test_installer_script(self):
         script = (ROOT / "installer.iss").read_text(encoding="utf-8")
         self.assertIn("LicenseFile=LICENSE_AND_PRIVACY.txt", script)
         self.assertIn(f'#define AppVersion "{__version__}"', script)
-        for name in ("{group}", "{autodesktop}", "OutputBaseFilename=NetGit-Setup-v{#ShortVersion}"):
+        for name in ("{group}", "{autodesktop}", "OutputBaseFilename=NetGit-Setup-v{#AppVersion}"):
             self.assertIn(name, script)
 
     def test_license_is_plain_ascii(self):
@@ -34,6 +33,53 @@ class Packaging(unittest.TestCase):
             self.assertIn("workflow_dispatch", text, path.name)
             self.assertIsNone(re.search(r"^\s*(push|pull_request|schedule):", text, re.M), path.name)
             self.assertIsNone(re.search(r"^on:\s*\[", text, re.M), path.name)
+
+    def test_linux_build_has_no_windows_only_flags(self):
+        args = build.pyinstaller_args("linux")
+        self.assertEqual(args[args.index("--name") + 1], "netgit-linux-x86_64")
+        for flag in ("--uac-admin", "--noconsole", "--version-file"):
+            self.assertNotIn(flag, args)
+        self.assertIn("--onefile", args)
+        self.assertEqual(args[args.index("--hidden-import") + 1], "PIL._tkinter_finder")
+        self.assertIn("--uac-admin", build.pyinstaller_args("windows"))
+
+    def test_version_is_consistent_everywhere(self):
+        self.assertEqual(__version__, "4.0.0")
+        self.assertEqual(build.SETUP.name, f"NetGit-Setup-v{__version__}.exe")
+        for name in ("README.md", "RELEASE_NOTES.md", "installer.iss"):
+            self.assertIn(__version__, (ROOT / name).read_text(encoding="utf-8"), name)
+        self.assertIn(f"Version {__version__.rsplit('.', 1)[0]}",
+                      (ROOT / "LICENSE_AND_PRIVACY.txt").read_text(encoding="ascii"))
+        for name in ("README.md", "installer.iss", "build.py"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            self.assertNotIn("v3.0", text, name)
+            self.assertNotIn("ShortVersion", text, name)
+
+    def test_release_workflow_is_least_privilege_and_covers_all_artifacts(self):
+        text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        top, jobs = text.split("\njobs:\n", 1)
+        self.assertIn("permissions:\n  contents: read", top)
+        self.assertIn("default: false", top)               # publishing is opt-in
+        self.assertEqual(text.count("contents: write"), 1)  # only the publish job may write
+        publish = jobs[jobs.index("\n  publish:"):]
+        self.assertIn("contents: write", publish)
+        self.assertNotIn("write-all", text)
+        self.assertNotIn("id-token", text)
+        for needle in ("NetGit-Setup-v", "netgit.exe", "netgit-linux-x86_64", "SHA256SUMS.txt", "build.py --linux",
+                       "--self-test", "sha256sum --check", "ubuntu-22.04", "windows-latest", "persist-credentials: false"):
+            self.assertIn(needle, text, needle)
+        for job in ("build-windows:", "build-linux:", "checksums:", "publish:"):
+            self.assertIn(job, jobs)
+        self.assertIn("if: ${{ inputs.publish_release }}", publish)
+
+    def test_every_release_file_goes_into_the_checksum_list(self):
+        text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        listing = text[text.index("--checksums"):text.index("--out release/SHA256SUMS.txt")]
+        for name in ("NetGit-Setup-v*.exe", "netgit.exe", "netgit-linux-x86_64"):
+            self.assertIn(name, listing)
+        publish = text[text.index("gh release create"):]
+        for name in ("NetGit-Setup-v*.exe", "release/netgit.exe", "release/netgit-linux-x86_64", "SHA256SUMS.txt"):
+            self.assertIn(name, publish)
 
 
 if __name__ == "__main__":

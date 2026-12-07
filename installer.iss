@@ -2,10 +2,7 @@
 ; Build with:  python build.py --installer
 
 #ifndef AppVersion
-  #define AppVersion "3.0.0"
-#endif
-#ifndef ShortVersion
-  #define ShortVersion "3.0"
+  #define AppVersion "4.0.0"
 #endif
 #define AppName "NetGit"
 #define AppExe "netgit.exe"
@@ -17,7 +14,7 @@
 AppId={{7E3B1C52-94A6-4F0D-8B2E-5D1A9C6F4E27}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#ShortVersion}
+AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}/issues
@@ -33,7 +30,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir=Output
-OutputBaseFilename=NetGit-Setup-v{#ShortVersion}
+OutputBaseFilename=NetGit-Setup-v{#AppVersion}
 SetupIconFile=assets\netgit.ico
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/max
