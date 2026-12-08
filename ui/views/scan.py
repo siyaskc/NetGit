@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import tkinter
 
 import customtkinter as ctk
@@ -11,7 +12,7 @@ from engine.scan_plan import Targets, build_plan
 from .. import theme as t
 from ..blocks import BannerBlock, NoticeBlock, ResultBlock, SectionBlock
 from ..profile_card import ProfileCard
-from ..widgets import Card, Progress, Segmented, primary_button, secondary_button
+from ..widgets import Badge, Card, CircularProgress, Segmented, primary_button, secondary_button
 from .base import View
 
 FILTERS = {"All": None, "Issues": ("FAIL", "WARN"), "Passed": ("PASS",), "Other": ("INFO", "SKIP")}
@@ -38,16 +39,36 @@ class ScanView(View):
 
         bar = Card(self)
         bar.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 8))
-        bar.grid_columnconfigure(2, weight=1)
-        self.run_button = primary_button(bar, "Run Scan", app.start_scan, width=132)
-        self.run_button.grid(row=0, column=0, rowspan=2, padx=(14, 6), pady=10)
-        self.cancel_button = secondary_button(bar, "Cancel", app.cancel_scan, width=76, state="disabled")
-        self.cancel_button.grid(row=0, column=1, rowspan=2, padx=(0, 14), pady=10)
+        bar.grid_columnconfigure(1, weight=1)
+        self.ring = CircularProgress(bar, size=112, thickness=10)
+        self.ring.grid(row=0, column=0, rowspan=3, padx=(16, 14), pady=12)
+        self.phase = ctk.CTkLabel(bar, text="Ready to scan", font=t.font(13, True), text_color=t.TEXT,
+                                  anchor="w", height=20, width=10)
+        self.phase.grid(row=0, column=1, sticky="sew", padx=(0, 10), pady=(14, 0))
         self.status = ctk.CTkLabel(bar, text="Ready.", font=t.font(11), text_color=t.MUTED, anchor="w",
                                    height=18, width=10)
-        self.status.grid(row=0, column=2, sticky="sew", padx=(0, 14), pady=(10, 4))
-        self.progress = Progress(bar)
-        self.progress.grid(row=1, column=2, sticky="new", padx=(0, 14), pady=(0, 10))
+        self.status.grid(row=1, column=1, sticky="ew", padx=(0, 10))
+        live = ctk.CTkFrame(bar, fg_color="transparent")
+        live.grid(row=2, column=1, sticky="new", padx=(0, 10), pady=(2, 12))
+        self.elapsed = ctk.CTkLabel(live, text="0:00", font=t.font(11, True), text_color=t.TEXT_2, height=18)
+        self.elapsed.pack(side="left", padx=(0, 12))
+        self.count = ctk.CTkLabel(live, text="0 / 0 checks", font=t.font(11), text_color=t.TEXT_2, height=18)
+        self.count.pack(side="left", padx=(0, 12))
+        self.live_badges = {}
+        for name, colors in (("PASS", t.PASS), ("WARN", t.WARN), ("FAIL", t.FAIL)):
+            badge = Badge(live, f"0 {name.lower()}", colors, width=64)
+            badge.pack(side="left", padx=(0, 4))
+            self.live_badges[name] = badge
+        actions = ctk.CTkFrame(bar, fg_color="transparent")
+        actions.grid(row=0, column=2, rowspan=3, padx=(0, 16))
+        self.run_button = primary_button(actions, "Run Scan", app.start_scan, width=132)
+        self.run_button.pack(pady=(0, 6))
+        self.cancel_button = secondary_button(actions, "Cancel", app.cancel_scan, width=132, state="disabled")
+        self.cancel_button.pack()
+        self.query = ""
+        self._started = 0.0
+        self._tick_job = None
+        self._live = {"PASS": 0, "WARN": 0, "FAIL": 0}
 
         self.tools = ctk.CTkFrame(self, fg_color="transparent")
         self.tools.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 6))
@@ -68,8 +89,6 @@ class ScanView(View):
         self.sections: list[SectionBlock] = []
         self._expanded: set[str] = set()
         self._closed: set[str] = set()
-        self._target = 0.0
-        self._animating = False
         self._placeholder("Pick a profile and press Run Scan. Results appear here as expandable cards.")
 
     def _placeholder(self, text):
@@ -102,49 +121,70 @@ class ScanView(View):
 
     # -- scan lifecycle (called by the app on the Tk thread)
     def scan_started(self):
-        self.run_button.configure(state="disabled", text="Scanning…")
+        self.run_button.configure(state="disabled", text="Scanning\u2026")
         self.cancel_button.configure(state="normal")
         self.card.set_targets(False)
         self.card.set_expanded(False)             # give the results the room
         self.tools.grid_remove()
-        self.status.configure(text="Starting…", text_color=t.MUTED)
-        self._placeholder("Running silent, read-only diagnostics…")
-        self.progress.set(0)
-        self._target = 0.02
-        self._animate()
+        self.status.configure(text="Starting\u2026", text_color=t.MUTED)
+        self.phase.configure(text="Starting\u2026")
+        self._placeholder("Running silent, read-only diagnostics\u2026")
+        self._live = {"PASS": 0, "WARN": 0, "FAIL": 0}
+        self._show_live(0, 0)
+        self.ring.reset("in progress")
+        self.ring.set_target(0.02, "in progress")
+        self._started = time.monotonic()
+        self._tick()
 
-    def scan_progress(self, done, total, label):
-        self._target = done / total
-        label = label if len(label) <= 90 else label[:89] + "…"
-        self.status.configure(text=f"{done * 100 // total}%  ·  {label}", text_color=t.MUTED)
-        self._animate()
+    def _show_live(self, done, total):
+        self.count.configure(text=f"{done} / {total} checks")
+        for name, badge in self.live_badges.items():
+            badge.configure(text=f"{self._live[name]} {name.lower()}")
 
-    def _animate(self):
-        if self._animating:
-            return
-        self._animating = True
-        self._step()
+    def _tick(self):
+        seconds = int(time.monotonic() - self._started)
+        self.elapsed.configure(text=f"{seconds // 60}:{seconds % 60:02d}")
+        self._tick_job = self.after(500, self._tick)
 
-    def _step(self):
-        current = self.progress.get()
-        if abs(self._target - current) < 0.004:
-            self.progress.set(self._target)
-            self._animating = False
-            return
-        self.progress.set(current + (self._target - current) * 0.2)
-        self.after(16, self._step)
+    def _stop_tick(self):
+        if self._tick_job is not None:
+            self.after_cancel(self._tick_job)
+            self._tick_job = None
+
+    def scan_progress(self, done, total, label, result=None):
+        if result is not None and result.status.value in self._live:
+            self._live[result.status.value] += 1
+        layer = getattr(result, "layer", "") or label
+        self.phase.configure(text=layer if len(layer) <= 60 else layer[:59] + "\u2026")
+        label = label if len(label) <= 90 else label[:89] + "\u2026"
+        self.status.configure(text=label, text_color=t.MUTED)
+        self._show_live(done, total)
+        self.ring.set_target(done / max(total, 1), "in progress")
 
     def scan_finished(self, message: str, failed: bool = False):
+        self._stop_tick()
         self.run_button.configure(state="normal", text="Run Scan")
         self.cancel_button.configure(state="disabled")
         self.status.configure(text=message, text_color=t.FAIL[1] if failed else t.MUTED)
         if self.app.report:
             self.tools.grid()
         if failed:
+            self.phase.configure(text="Scan failed")
+            self.ring.set_target(0.0, "failed")
             self._placeholder("The scan did not complete.")
         else:
-            self._target = 1.0
-            self._animate()
+            self.phase.configure(text="Scan cancelled" if self.app.report and self.app.report.cancelled
+                                 else "Scan complete")
+            self.ring.set_target(1.0, "complete")
+
+    def on_restore(self):
+        super().on_restore()
+        self.ring.resume()
+
+    def apply_filter(self, text: str):
+        self.query = text.lower()
+        if self.app.report:
+            self._render()
 
     def note(self, message: str, failed: bool = False):
         """Appends the outcome of an automatic action to the status line."""
@@ -177,6 +217,9 @@ class ScanView(View):
             (self._expanded.add if block.expanded else self._expanded.discard)(block.result.check_id)
         wanted = FILTERS[self.filter.get()]
         shown = [r for r in report.results if not wanted or r.status.value in wanted]
+        if self.query:
+            shown = [r for r in shown if self.query in " ".join(
+                (r.check_id, r.title, r.status.value, r.layer, r.summary)).lower()]
         blocks = [BannerBlock(self.app.analysis, partial=report.cancelled)]
         self.result_blocks, self.sections = [], []
         layers: dict[str, list] = {}

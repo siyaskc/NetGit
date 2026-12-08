@@ -9,7 +9,18 @@ anywhere unless you opt in.
   `systemctl`) and platform-aware diagnosis rules. Config lives in `~/.config/NetGit` (0700/0600).
 - **NetGit AI Assistant.** An offline agent that answers from your scan (nothing leaves the PC), plus an optional
   cloud mode with your own key. Everything sent is masked first and "Preview" shows the exact text.
-- **Liquid Glass interface.** Frosted-glass cards, sidebar and header, same layout and the same fast scrolling.
+- **Faster start.** The window paints in about half a second here (was 1.5 to 2.5 s): pages load on first use,
+  the adapter probe, update check and next-page build run after the window is up, glass textures are cached, and
+  the build strips unused packages.
+- **No more black boxes.** Minimizing, restoring or maximizing no longer redraws every canvas at a collapsed size;
+  one debounced pass repaints on restore. The installer closes a running NetGit during an upgrade
+  (`AppMutex`, `CloseApplications`), so there is no "DeleteFile failed; code 5".
+- **Frosted glass redesign.** A rounded navigation rail with grouped sections, a pill and chevron on the active
+  page and an update/verify card; a header with greeting, search, live environment pills, `Run Full 360° Scan` and
+  `Refresh`; and a summary rail on the dashboard (result distribution, latency, DNS, open ports, TLS, Ask AI
+  Assistant, Export Report) that collapses on narrow windows.
+- **Progress ring.** The Full 360° Scan screen shows an animated ring with the current layer, elapsed time,
+  `N / total checks` and live PASS / WARN / FAIL counters. `NETGIT_NO_EFFECTS=1` still turns effects off.
 - **Verify downloads.** "Verify a download..." (sidebar and update banner) and `python cli.py verify <file>` check a
   file's SHA-256 against the checksums published with the release.
 - **Hardening.** Stricter scanner target validation, bounded concurrency and output, safer redirect handling in the

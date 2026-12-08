@@ -5,19 +5,21 @@ import tkinter
 
 import customtkinter as ctk
 
-from . import theme as t
+from .. import theme as t
+from .circular_progress import CircularProgress  # noqa: F401  (re-exported with the other widgets)
 
 
 class Card(ctk.CTkFrame):
     """A frosted glass panel: near-white fill, blue-tinted edge and a bright inner highlight along the top."""
 
     def __init__(self, master, **kwargs):
-        options = {"fg_color": t.GLASS, "border_color": t.GLASS_EDGE_DARK, "border_width": 1, "corner_radius": 12}
+        options = {"fg_color": t.GLASS, "border_color": t.GLASS_EDGE_DARK, "border_width": 1,
+                   "corner_radius": t.RADIUS}
         options.update(kwargs)
         super().__init__(master, **options)
         if options["fg_color"] == t.GLASS:
             shine = tkinter.Frame(self, bg=t.GLASS_HI, height=1, bd=0, highlightthickness=0)
-            shine.place(x=14, y=1, relwidth=1, width=-28, height=1)
+            shine.place(x=t.RADIUS, y=1, relwidth=1, width=-2 * t.RADIUS, height=1)
 
 
 class WrapLabel(ctk.CTkLabel):

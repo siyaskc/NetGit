@@ -134,3 +134,31 @@ def apply_window_hints(window, platform: str | None = None, build: int | None = 
         return "dwm"
     except Exception:       # a cosmetic hint must never stop the app from starting
         return "failed"
+
+
+@lru_cache(maxsize=8)
+def topology(width: int, height: int):
+    """A faint network-node diagram for the hero card: a dot grid, links and three connected nodes.
+
+    Opaque and pre-blended on the hero tint so it costs nothing to paint. Cached by size.
+    """
+    from PIL import Image, ImageDraw
+    k = 3
+    w, h = max(40, int(width)) * k, max(40, int(height)) * k
+    face = tuple(int(t.MIST[i:i + 2], 16) for i in (1, 3, 5))
+    image = Image.new("RGB", (w, h), face)
+    draw = ImageDraw.Draw(image)
+    dot, line = blend(t.MIST, t.ACCENT, 0.16), blend(t.MIST, t.ACCENT, 0.30)
+    step = 22 * k
+    for x in range(step, w, step):
+        for y in range(step, h, step):
+            draw.ellipse([x - k, y - k, x + k, y + k], fill=dot)
+    nodes = [(0.18, 0.62, 13), (0.52, 0.30, 17), (0.84, 0.66, 13), (0.50, 0.88, 8), (0.90, 0.22, 7)]
+    points = [(int(w * x), int(h * y), r * k) for x, y, r in nodes]
+    for a, b in ((0, 1), (1, 2), (1, 3), (1, 4), (0, 3), (3, 2)):
+        draw.line([points[a][:2], points[b][:2]], fill=line, width=2 * k)
+    for index, (x, y, r) in enumerate(points):
+        ring = blend(t.MIST, t.ACCENT, 0.22)
+        draw.ellipse([x - r * 1.9, y - r * 1.9, x + r * 1.9, y + r * 1.9], fill=ring)
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=t.ACCENT if index == 1 else blend(t.MIST, t.ACCENT, 0.75))
+    return image.resize((w // k, h // k), Image.LANCZOS)
