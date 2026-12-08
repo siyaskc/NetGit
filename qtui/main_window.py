@@ -13,6 +13,8 @@ from core.connectors import ConfigStore, ConnectorError, Http
 from core.runner import Runner
 from core.scanner import Scanner
 from core.snapshot import Snapshot
+from engine import analyze
+from engine.scan_plan import Engines
 from core.updater import check_for_update
 
 from . import assets
@@ -91,7 +93,7 @@ class RestoreGuard(QObject):
 
 class NetGitWindow(QMainWindow):
     def __init__(self, runner: Runner | None = None, store: ConfigStore | None = None, http: Http | None = None,
-                 automation: bool = True):
+                 automation: bool = True, engines: Engines | None = None):
         super().__init__()
         self.setWindowTitle(TITLE)
         self.setWindowIcon(QIcon(assets.logo(64)))
@@ -102,6 +104,7 @@ class NetGitWindow(QMainWindow):
         self.store = store or ConfigStore()
         self.http = http or Http()
         self.automation = automation
+        self.engines = engines or Engines()
         self.report = None
         self.analysis = None
         self.gateway = self.subnet = self.adapter = ""
@@ -234,7 +237,59 @@ class NetGitWindow(QMainWindow):
             self.sidebar.auto_updates.setChecked(self.store.setting("update_check"))
 
     def start_scan(self):
-        """Wired up with the Scan page."""
+        if self.scanning:
+            return
+        page = self.pages["scan"]
+        plan = page.plan()
+        if plan is None:
+            return
+        self.scanning = True
+        page.scan_started()
+        self._set_run_enabled(False)
+
+        def work():
+            try:
+                report = self.scanner.scan(
+                    plan.options, lambda done, total, label, result: self.post("progress", done, total, label, result),
+                    checks=plan.checks, stages=plan.stages, profile=plan.profile)
+                self.post("done", report, analyze(report.results, report.unselected))
+            except Exception as exc:       # show it instead of dying silently on a thread
+                self.post("error", str(exc))
+        threading.Thread(target=work, daemon=True).start()
+
+    def cancel_scan(self):
+        if self.scanning:
+            self.scanner.cancel()
+            self.pages["scan"].cancel_button.setEnabled(False)
+
+    def _set_run_enabled(self, enabled: bool):
+        self.header.run_button.setEnabled(enabled)
+        for page in self.pages.built("dashboard"):
+            page.run_button.setEnabled(enabled)
+
+    def _on_progress(self, done, total, label, result=None):
+        self.pages["scan"].scan_progress(done, total, label, result)
+
+    def _scan_ended(self):
+        self.scanning = False
+        self._set_run_enabled(True)
+
+    def _on_done(self, report, analysis):
+        self._scan_ended()
+        self.report, self.analysis = report, analysis
+        self.header.update_info(report.system)
+        self._remember(report.snapshot)
+        counts = report.counts()
+        state = "Cancelled (partial results)" if report.cancelled else "Scan complete"
+        self.pages["scan"].scan_finished(
+            f"{state} in {report.duration_s} s  \u00b7  {counts['PASS']} pass, {counts['WARN']} warn, "
+            f"{counts['FAIL']} fail, {counts['SKIP']} skipped")
+        for page in self.pages.built("scan", "dashboard", "export", "connectors"):
+            page.on_report()
+
+    def _on_error(self, message):
+        self._scan_ended()
+        self.pages["scan"].scan_finished(f"Scan failed: {message}", failed=True)
 
     def closeEvent(self, event):
         self._closing = True

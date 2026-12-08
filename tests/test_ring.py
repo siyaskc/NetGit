@@ -3,7 +3,7 @@ import unittest
 
 from core.models import CheckResult, Status
 from ui import theme as t
-from ui.views.dashboard import metrics
+from core.summary import metrics
 from ui.widgets.circular_progress import arc_image, track_image
 
 

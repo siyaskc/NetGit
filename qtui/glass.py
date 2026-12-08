@@ -49,16 +49,16 @@ class GlassCard(QFrame):
     """A frosted card. Children are laid out inside `inset()`; the shadow lives in the margin."""
 
     def __init__(self, parent: QWidget | None = None, radius: float = t.RADIUS, pad: int = 14,
-                 fill_top="#FFFFFF", fill_bottom="#F8FAFD"):
+                 fill_top="#FFFFFF", fill_bottom="#F8FAFD", elevation: int = t.SHADOW):
         super().__init__(parent)
-        self.radius, self.fill_top, self.fill_bottom = radius, fill_top, fill_bottom
-        m = t.SHADOW + pad
+        self.radius, self.fill_top, self.fill_bottom, self.elevation = radius, fill_top, fill_bottom, elevation
+        m = elevation + pad
         self.setContentsMargins(m, m - 2, m, m)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
-        draw_glass(p, QRectF(self.rect()), self.radius, self.fill_top, self.fill_bottom)
+        draw_glass(p, QRectF(self.rect()), self.radius, self.fill_top, self.fill_bottom, self.elevation)
         p.end()
 
 
