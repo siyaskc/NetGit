@@ -3,7 +3,10 @@
 # The diagnostic and security engines (core/ and engine/) use only the standard library;
 # report export and the logo need the two packages below.
 
-# Desktop UI
+# Desktop UI (Qt 6 for Python, LGPLv3). Only the Essentials package is used: no GPL-only or commercial Qt add-ons.
+PySide6-Essentials>=6.8,<7
+
+# Legacy CustomTkinter interface, removed once every page is ported (milestone 4)
 customtkinter>=5.2.2,<6.0
 
 # Icon generation and image assets
