@@ -1,4 +1,4 @@
-## NetGit 4.0.0
+## NetGit 4.1.0
 
 **Windows and Linux, read-only, offline-first.** NetGit never changes system settings and sends nothing
 anywhere unless you opt in.
@@ -20,7 +20,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v4.0.0.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v4.1.0.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

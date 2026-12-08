@@ -12,7 +12,7 @@ import customtkinter as ctk
 
 from PIL import ImageTk
 
-from . import glass
+from . import glass, repaint
 from . import theme as t
 from .paint import Painter
 from .scrolling import SmoothScroller, wheel_delta
@@ -187,12 +187,23 @@ class Feed(ctk.CTkFrame):
         self.canvas.yview(*args)
 
     def _configured(self, event) -> None:
+        if repaint.is_quiet(self):
+            return              # minimized: Windows reports a tiny size; redrawing for it causes black boxes
         if abs(event.width - self._width) < 4 and abs(self._scale() - self.painter.scale) < 0.01:
             self._update_region()
             return
         if self._resize_job:
             self.after_cancel(self._resize_job)
         self._resize_job = self.after(70, self._resized)
+
+    def sync(self) -> None:
+        """After a restore: redraw only if the width really changed, otherwise just refresh the scroll area."""
+        if repaint.is_quiet(self):
+            return
+        if abs(self.canvas.winfo_width() - self._width) >= 4 or abs(self._scale() - self.painter.scale) >= 0.01:
+            self._resized()
+        else:
+            self._update_region()
 
     def _resized(self) -> None:
         self._resize_job = None

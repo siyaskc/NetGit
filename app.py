@@ -79,6 +79,8 @@ def main() -> int:
     except ImportError as exc:
         print(f"Missing dependency ({exc}). Run: pip install -r requirements.txt", file=sys.stderr)
         return 1
+    from core import instance
+    instance.announce()          # lets the installer ask to close this window during an upgrade
     NetGitApp().mainloop()
     return 0
 

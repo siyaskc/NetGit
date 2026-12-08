@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 from core import __app_name__, __version__
+from ui.pages import VIEW_SPECS
 
 ROOT = Path(__file__).resolve().parent
 ICON = ROOT / "assets" / "netgit.ico"
@@ -54,6 +55,16 @@ def version_file() -> Path:
     return path
 
 
+# Packages NetGit never imports but that PyInstaller's hooks or an environment can still drag in. Every
+# file in a one-file bundle is unpacked on each launch, so dropping them shortens a cold start. (Nothing here is
+# used at run time; tests/test_packaging.py checks that no excluded name is imported by the source.)
+EXCLUDES = (
+    "numpy", "scipy", "pandas", "matplotlib", "IPython", "jupyter", "notebook", "pytest", "setuptools",
+    "pkg_resources", "wheel", "pip", "distutils", "lib2to3", "pydoc_data", "tkinter.test", "test",
+    "PyQt5", "PyQt6", "PySide2", "PySide6", "wx", "gi", "cv2", "sqlite3", "xmlrpc", "curses",
+)
+
+
 def pyinstaller_args(target: str = "windows") -> list[str]:
     sep = os.pathsep
     windows = target == "windows"
@@ -66,6 +77,9 @@ def pyinstaller_args(target: str = "windows") -> list[str]:
         *platform_args,
         "--noconfirm",
         "--clean",
+        *[arg for name in EXCLUDES for arg in ("--exclude-module", name)],
+        # pages are imported by name when first opened, so PyInstaller cannot find them by itself
+        *[arg for module, _ in VIEW_SPECS.values() for arg in ("--hidden-import", module)],
         # Pillow finds Tk through this module, which it imports by name and PyInstaller cannot see
         "--hidden-import", "PIL._tkinter_finder",
         # CustomTkinter loads themes and fonts from data files at run time

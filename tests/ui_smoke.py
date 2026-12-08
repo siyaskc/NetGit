@@ -15,6 +15,9 @@ from tests.test_nmap import XML
 from ui.main_window import NetGitApp
 
 
+STARTUP_LIMIT_S = 3.0          # about 0.4 s on a laptop; the margin is for slow CI runners
+
+
 def pump(app, until, seconds=20):
     end = time.time() + seconds
     while time.time() < end:
@@ -50,6 +53,53 @@ def run_scan(app):
     app.start_scan()
     pump(app, lambda: app.report is not None)
     pump(app, lambda: not app.views["scan"].list.pending)
+
+
+def check_restore(app, feed) -> None:
+    """Minimize / restore must not redraw the result list at a collapsed size, nor leave black surfaces."""
+    import tkinter
+    from types import SimpleNamespace
+    from ui import repaint
+    guard = app.guard
+    renders = []
+    original = feed.render
+    feed.render = lambda *a, **k: (renders.append(1), original(*a, **k))[1]
+    try:
+        before, passes = len(renders), guard.passes
+        guard._unmapped(SimpleNamespace(widget=app))                 # the window goes to the task bar
+        assert guard.minimized
+        real_quiet = repaint.is_quiet
+        repaint.is_quiet = lambda widget: True                       # Windows now reports a collapsed size
+        try:
+            feed.canvas.event_generate("<Configure>", width=1, height=1)
+            feed._configured(SimpleNamespace(width=1, height=1))
+            app.update()
+            time.sleep(0.15)
+            app.update()
+            assert len(renders) == before and feed._resize_job is None, "redrew while minimized"
+            assert guard._job is None, "a repaint was scheduled while minimized"
+        finally:
+            repaint.is_quiet = real_quiet
+        stray = tkinter.Canvas(app.views["scan"], bg="#000000", width=5, height=5)      # a black Tk surface
+        guard._mapped(SimpleNamespace(widget=app))                   # restored
+        pump(app, lambda: guard.passes == passes + 1)
+        assert not guard.minimized and str(stray.cget("bg")) == "#F8FAFC", stray.cget("bg")
+        assert len(renders) == before, "a restore at the same size must not redraw the list"
+        stray.destroy()
+        # a real maximize changes the width: one debounced redraw, not one per event
+        app.geometry(f"{app.winfo_width() + 120}x{app.winfo_height()}")
+        pump(app, lambda: len(renders) > before)
+        pump(app, lambda: not feed.pending)
+        settled = len(renders)
+        time.sleep(0.3)
+        app.update()
+        assert len(renders) == settled
+        app.iconify()
+        app.update()
+        app.deiconify()
+        app.update()                                                 # real window-manager calls do not raise
+    finally:
+        feed.render = original
 
 
 def check_glass(app, feed) -> None:
@@ -364,10 +414,19 @@ def main() -> int:
     fake.dead_dns, fake.system_dns = {"192.168.10.10", "192.168.10.11"}, False
     folder = tempfile.TemporaryDirectory()       # never touch the real settings or the network
     http = FakeHttp()
+    started = time.perf_counter()
     app = NetGitApp(runner=fake, store=ConfigStore(Path(folder.name) / "config.json", FakeProtector()),
                     http=http, engines=fake_engines())
+    app.update()                                          # the first paint of the dashboard
+    cold = time.perf_counter() - started
+    print(f"cold start to first paint: {cold * 1000:.0f} ms")
+    assert cold < STARTUP_LIMIT_S, f"start-up is slow: {cold:.2f} s"
+    assert list(app.views) == ["dashboard"], list(app.views)      # nothing else is built before it is needed
+    assert not http.calls and not app.info_ready                  # no probe or request ran before the window did
     app.report_callback_exception = lambda *exc: errors.append(exc)
     pump(app, lambda: app.info_ready)
+    pump(app, lambda: "scan" in app.views)                       # the Scan page is warmed after the first paint
+    assert all(name not in app.views for name in ("nmap", "wireshark", "assistant", "connectors", "export"))
     # let the delayed startup update check finish, so later request counts are exact
     pump(app, lambda: http.calls and not app._checking)
     app.show("scan")
@@ -400,6 +459,8 @@ def main() -> int:
     app.show("scan")
     pump(app, lambda: not feed.pending)
     check_glass(app, feed)
+    pump(app, lambda: not feed.pending)
+    check_restore(app, feed)
     pump(app, lambda: not feed.pending)
     scroll_benchmark(app, feed)
 

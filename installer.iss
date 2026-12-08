@@ -2,7 +2,7 @@
 ; Build with:  python build.py --installer
 
 #ifndef AppVersion
-  #define AppVersion "4.0.0"
+  #define AppVersion "4.1.0"
 #endif
 #define AppName "NetGit"
 #define AppExe "netgit.exe"
@@ -36,7 +36,12 @@ UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Upgrades: Setup sees the running app through this mutex (created by core/instance.py), offers to close it and
+; waits, so netgit.exe is never locked when files are replaced ("DeleteFile failed; code 5").
+AppMutex=NetGitRunning
 CloseApplications=yes
+CloseApplicationsFilter={#AppExe}
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

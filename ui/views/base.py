@@ -23,6 +23,13 @@ class View(ctk.CTkFrame):
     def on_show(self):
         """Called whenever the page becomes visible."""
 
+    def on_restore(self):
+        """Called once after the window is restored or maximized; redraw only what really changed."""
+        for child in self.winfo_children():
+            sync = getattr(child, "sync", None)
+            if callable(sync):
+                sync()
+
     def on_report(self):
         """Called when a new scan result is available."""
 

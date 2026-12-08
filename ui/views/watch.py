@@ -6,6 +6,7 @@ import customtkinter as ctk
 
 from core.watch import WatchMonitor
 
+from .. import repaint
 from .. import theme as t
 from ..widgets import (Badge, Card, WrapLabel, entry, option_menu, primary_button, secondary_button,
                        set_text, textbox)
@@ -34,7 +35,7 @@ class TargetPanel(Card):
         self.canvas = tkinter.Canvas(self, height=48, bg=t.BG, highlightthickness=0)
         self.canvas.grid(row=3, column=0, columnspan=len(STATS), sticky="ew", padx=16, pady=(8, 14))
         self.history: list = []
-        self.canvas.bind("<Configure>", lambda _: self._plot())
+        self.canvas.bind("<Configure>", lambda _: None if repaint.is_quiet(self) else self._plot())
 
     def update_stats(self, data: dict):
         def ms(value):

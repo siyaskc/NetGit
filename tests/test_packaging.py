@@ -14,7 +14,7 @@ class Packaging(unittest.TestCase):
         args = build.pyinstaller_args()
         for flag in ("--onefile", "--noconsole", "--uac-admin", "--icon", "--collect-all"):
             self.assertIn(flag, args)
-        self.assertEqual(build.SETUP.name, "NetGit-Setup-v4.0.0.exe")
+        self.assertEqual(build.SETUP.name, "NetGit-Setup-v4.1.0.exe")
         self.assertEqual(build.LINUX_NAME, "netgit-linux-x86_64")
 
     def test_installer_script(self):
@@ -34,17 +34,32 @@ class Packaging(unittest.TestCase):
             self.assertIsNone(re.search(r"^\s*(push|pull_request|schedule):", text, re.M), path.name)
             self.assertIsNone(re.search(r"^on:\s*\[", text, re.M), path.name)
 
+    def test_installer_closes_a_running_netgit_during_upgrades(self):
+        from core import instance
+        script = (ROOT / "installer.iss").read_text(encoding="utf-8")
+        self.assertIn(f"AppMutex={instance.MUTEX_NAME}", script)         # the name the app really creates
+        for line in ("CloseApplications=yes", "RestartApplications=no", "CloseApplicationsFilter={#AppExe}"):
+            self.assertIn(line, script)
+        self.assertIn("instance.announce()", (ROOT / "app.py").read_text(encoding="utf-8"))
+
+    def test_mutex_is_a_harmless_no_op_off_windows(self):
+        from unittest import mock
+        from core import instance
+        with mock.patch.object(instance, "_handle", None), mock.patch("sys.platform", "linux"):
+            self.assertFalse(instance.announce())
+
     def test_linux_build_has_no_windows_only_flags(self):
         args = build.pyinstaller_args("linux")
         self.assertEqual(args[args.index("--name") + 1], "netgit-linux-x86_64")
         for flag in ("--uac-admin", "--noconsole", "--version-file"):
             self.assertNotIn(flag, args)
         self.assertIn("--onefile", args)
-        self.assertEqual(args[args.index("--hidden-import") + 1], "PIL._tkinter_finder")
+        hidden = {args[i + 1] for i, a in enumerate(args) if a == "--hidden-import"}
+        self.assertIn("PIL._tkinter_finder", hidden)
         self.assertIn("--uac-admin", build.pyinstaller_args("windows"))
 
     def test_version_is_consistent_everywhere(self):
-        self.assertEqual(__version__, "4.0.0")
+        self.assertEqual(__version__, "4.1.0")
         self.assertEqual(build.SETUP.name, f"NetGit-Setup-v{__version__}.exe")
         for name in ("README.md", "RELEASE_NOTES.md", "installer.iss"):
             self.assertIn(__version__, (ROOT / name).read_text(encoding="utf-8"), name)
