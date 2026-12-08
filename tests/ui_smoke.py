@@ -15,7 +15,7 @@ from tests.test_nmap import XML
 from ui.main_window import NetGitApp
 
 
-STARTUP_LIMIT_S = 3.0          # about 0.4 s on a laptop; the margin is for slow CI runners
+STARTUP_LIMIT_S = 5.0          # about 0.4-0.6 s on a laptop, ~3 s on a shared Windows CI runner; guards regressions
 
 
 def pump(app, until, seconds=20):
