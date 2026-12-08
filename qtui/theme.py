@@ -31,6 +31,9 @@ FAIL = ("#FEE2E2", "#991B1B")
 INFO = ("#DBEAFE", "#1E40AF")
 SKIP = ("#F1F5F9", "#475569")
 STATUS = {"PASS": PASS, "WARN": WARN, "FAIL": FAIL, "INFO": INFO, "SKIP": SKIP}
+VERDICT = {"healthy": ("HEALTHY", PASS), "attention": ("NEEDS ATTENTION", WARN),
+           "degraded": ("DEGRADED", WARN), "critical": ("CRITICAL", FAIL),
+           "inconclusive": ("INCONCLUSIVE", SKIP), "scoped": ("NO ISSUES IN SCOPE", INFO)}
 
 RADIUS = 16
 RADIUS_HERO = 20

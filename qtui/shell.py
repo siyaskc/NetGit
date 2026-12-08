@@ -13,6 +13,7 @@ from core import __version__, osinfo
 from . import assets
 from . import theme as t
 from .glass import GlassCard
+from .widgets import Badge, primary
 
 CHECK_LABEL = "Check for updates"
 NAV = [
@@ -30,11 +31,6 @@ def user_name() -> str:
     except Exception:
         name = ""
     return (name or "there").upper()[:18]
-
-
-def primary(button: QPushButton) -> QPushButton:
-    button.setProperty("primary", True)
-    return button
 
 
 class NavButton(QAbstractButton):
@@ -78,22 +74,6 @@ class NavButton(QAbstractButton):
             p.setFont(t.font(13, bold=True))
             p.drawText(QRectF(self.width() - 26, 0, 16, self.height() - 2), Qt.AlignmentFlag.AlignCenter, "›")
         p.end()
-
-
-class Badge(QLabel):
-    def __init__(self, text: str, colors: tuple[str, str], parent=None):
-        super().__init__(text, parent)
-        self.setFont(t.font(8.5, bold=True))
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setFixedHeight(20)
-        self.set_colors(colors)
-
-    def set_colors(self, colors):
-        self.setStyleSheet(f"background:{colors[0]}; color:{colors[1]}; border-radius:10px; padding:0 10px;")
-
-    def set(self, text, colors):
-        self.setText(text)
-        self.set_colors(colors)
 
 
 class Sidebar(GlassCard):

@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 PAGE_SPECS = {
-    "dashboard": ("qtui.page_base", "PlaceholderPage"),
-    "scan": ("qtui.page_base", "PlaceholderPage"),
+    "dashboard": ("qtui.dashboard_page", "DashboardPage"),
+    "scan": ("qtui.scan_page", "ScanPage"),
     "watch": ("qtui.page_base", "PlaceholderPage"),
     "compare": ("qtui.page_base", "PlaceholderPage"),
     "assistant": ("qtui.page_base", "PlaceholderPage"),
