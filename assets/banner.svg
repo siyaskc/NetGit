@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 260" width="1000" height="260" role="img" aria-label="NetGit: Read-only network diagnostics with an offline root-cause engine">
+  <title>NetGit</title>
+  <style>
+    .tw    { animation: tw 3.4s ease-in-out infinite; }
+    @keyframes tw { 0%,100% { opacity: .15; } 50% { opacity: .9; } }
+    .glow  { animation: glow 5s ease-in-out infinite; }
+    @keyframes glow { 0%,100% { opacity: .55; } 50% { opacity: .9; } }
+    .cur   { animation: cur 1.1s steps(2,start) infinite; }
+    @keyframes cur { 50% { opacity: 0; } }
+    text { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; }
+  </style>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#05070d"/>
+      <stop offset="0.6" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#10223a"/>
+    </linearGradient>
+    <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16263d"/>
+      <stop offset="1" stop-color="#0d1626"/>
+    </linearGradient>
+    <linearGradient id="mid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#101c2e"/>
+      <stop offset="1" stop-color="#0a111d"/>
+    </linearGradient>
+    <linearGradient id="near" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0a1019"/>
+      <stop offset="1" stop-color="#05070d"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="1" r="0.7">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1000" height="260" fill="url(#sky)"/>
+
+  <!-- stars -->
+  <g fill="#e5e7eb">
+    <circle cx="84" cy="34" r="1.2" class="tw"/>
+    <circle cx="190" cy="70" r="1" class="tw" style="animation-delay:.8s"/>
+    <circle cx="320" cy="26" r="1.3" class="tw" style="animation-delay:1.4s"/>
+    <circle cx="470" cy="48" r="1" class="tw" style="animation-delay:2.1s"/>
+    <circle cx="640" cy="30" r="1.2" class="tw" style="animation-delay:.4s"/>
+    <circle cx="760" cy="64" r="1" class="tw" style="animation-delay:1.8s"/>
+    <circle cx="880" cy="36" r="1.3" class="tw" style="animation-delay:1.1s"/>
+    <circle cx="940" cy="88" r="1" class="tw" style="animation-delay:2.6s"/>
+    <circle cx="40" cy="96" r="1" class="tw" style="animation-delay:2.9s"/>
+  </g>
+
+  <!-- horizon glow -->
+  <ellipse class="glow" cx="500" cy="196" rx="520" ry="110" fill="url(#halo)"/>
+
+  <!-- mountains, far to near -->
+  <path d="M0 196 L70 158 L130 184 L210 134 L290 180 L370 146 L450 188 L540 128 L620 176 L700 140 L790 184 L870 150 L940 178 L1000 156 V260 H0 Z" fill="url(#far)"/>
+  <path d="M0 220 L90 186 L170 212 L260 168 L350 210 L430 182 L520 218 L610 176 L700 214 L790 188 L880 216 L960 192 L1000 206 V260 H0 Z" fill="url(#mid)"/>
+  <path d="M0 242 L120 222 L240 240 L360 218 L480 242 L600 224 L720 244 L840 222 L930 238 L1000 228 V260 H0 Z" fill="url(#near)"/>
+
+  <!-- cyber horizon line -->
+  <rect x="0" y="195.5" width="1000" height="1.2" fill="url(#line)" opacity=".7"/>
+
+  <!-- title -->
+  <text x="500" y="108" font-size="40" font-weight="600" fill="#e5e7eb" text-anchor="middle" letter-spacing="1.5">NetGit<tspan fill="#22d3ee" class="cur">_</tspan></text>
+  <rect x="440" y="128" width="120" height="1.5" fill="#22d3ee" opacity=".55"/>
+  <text x="500" y="160" font-size="15" fill="#9ca3af" text-anchor="middle" letter-spacing=".5">Read-only network diagnostics with an offline root-cause engine</text>
+</svg>
