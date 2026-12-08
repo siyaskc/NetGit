@@ -39,6 +39,8 @@ class LazyViews(dict):
         module, name = self.specs[key]
         view = getattr(importlib.import_module(module), name)(self.container, self.app)
         view.grid(row=0, column=0, sticky="nsew")
+        if key != self.app.current:
+            view.lower()                       # a page built in the background must not cover the visible one
         self[key] = view
         if self.app.report is not None:        # a page opened after a scan starts out showing that scan
             view.on_report()
@@ -96,11 +98,10 @@ class NetGitApp(ctk.CTk):
         self._checking = False
         self.sidebar = Sidebar(self, self.show, lambda: self.check_updates(manual=True), self._set_update_check,
                                self.store.setting("update_check"), self.open_verify)
-        self.sidebar.grid(row=0, column=0, rowspan=4, sticky="nsw")
-        ctk.CTkFrame(self, width=1, fg_color=t.BORDER_STRONG, corner_radius=0).grid(row=0, column=1, rowspan=4, sticky="ns")
-        self.header = Header(self, self.refresh_info, is_elevated())
-        self.header.grid(row=0, column=2, sticky="ew")
-        ctk.CTkFrame(self, height=1, fg_color=t.BORDER, corner_radius=0).grid(row=1, column=2, sticky="ew")
+        self.sidebar.grid(row=0, column=0, rowspan=4, sticky="nsw", padx=(12, 0), pady=12)
+        self.header = Header(self, self.refresh_info, is_elevated(), on_run=self.run_from_header,
+                             on_search=self.search_checks)
+        self.header.grid(row=0, column=2, sticky="ew", padx=12, pady=(12, 0))
         container = ctk.CTkFrame(self, fg_color=t.BG, corner_radius=0)
         container.grid(row=3, column=2, sticky="nsew")
         self.banner = UpdateBanner(self, self.open_release, lambda: self.banner.grid_remove(), self.open_verify)
@@ -121,6 +122,17 @@ class NetGitApp(ctk.CTk):
         self.after(250, self._warm)
         if self.automation and self.store.setting("update_check"):
             self.after(1500, self.check_updates)      # let the window settle first
+
+    def run_from_header(self):
+        self.show("scan")
+        self.start_scan()
+
+    def search_checks(self, text: str):
+        """The header search filters whichever page can filter (results lists); others ignore it."""
+        view = self.views[self.current]
+        apply = getattr(view, "apply_filter", None)
+        if apply:
+            apply(text)
 
     def _restored(self):
         for view in self.views.built():
@@ -228,12 +240,12 @@ class NetGitApp(ctk.CTk):
             return
         self.scanning = True
         view.scan_started()
-        self.views["dashboard"].run_button.configure(state="disabled")
+        self._set_run_enabled(False)
 
         def work():
             try:
                 report = self.scanner.scan(
-                    plan.options, lambda done, total, label, _: self.post("progress", done, total, label),
+                    plan.options, lambda done, total, label, result: self.post("progress", done, total, label, result),
                     checks=plan.checks, stages=plan.stages, profile=plan.profile)
                 self.post("done", report, analyze(report.results, report.unselected))
             except Exception as exc:  # show it instead of dying silently on a thread
@@ -245,12 +257,18 @@ class NetGitApp(ctk.CTk):
             self.scanner.cancel()
             self.views["scan"].cancel_button.configure(state="disabled")
 
-    def _on_progress(self, done, total, label):
-        self.views["scan"].scan_progress(done, total, label)
+    def _on_progress(self, done, total, label, result=None):
+        self.views["scan"].scan_progress(done, total, label, result)
+
+    def _set_run_enabled(self, enabled: bool):
+        state = "normal" if enabled else "disabled"
+        self.header.run_button.configure(state=state)
+        for view in self.views.built("dashboard"):
+            view.run_button.configure(state=state)
 
     def _scan_ended(self):
         self.scanning = False
-        self.views["dashboard"].run_button.configure(state="normal")
+        self._set_run_enabled(True)
 
     def _on_done(self, report, analysis):
         self._scan_ended()

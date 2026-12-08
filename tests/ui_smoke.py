@@ -102,6 +102,31 @@ def check_restore(app, feed) -> None:
         feed.render = original
 
 
+def check_redesign(app) -> None:
+    """Ring, live counters, header search and the summary rail after a finished scan."""
+    scan = app.views["scan"]
+    pump(app, lambda: not scan.ring.animating)
+    assert scan.ring.get() > 0.99 and scan.phase.cget("text") == "Scan complete", scan.phase.cget("text")
+    counts = app.report.counts()
+    assert scan.live_badges["PASS"].cget("text") == f"{counts['PASS']} pass", scan.live_badges["PASS"].cget("text")
+    total = len(app.report.results)
+    assert scan.count.cget("text").endswith("checks") and scan.count.cget("text").split(" / ")[0] != "0"
+    assert app.header.run_button.cget("state") == "normal"
+    # header search filters the scan page, clearing restores it
+    app.show("scan")
+    everything = len(scan.result_blocks)
+    app.header.search.insert(0, "dns")
+    app.search_checks("dns")
+    assert 0 < len(scan.result_blocks) < everything
+    app.header.clear_search()
+    assert len(scan.result_blocks) == everything
+    # summary rail mirrors the counts
+    rail = app.views["dashboard"].rail
+    assert rail.counts["PASS"].cget("text") == str(counts["PASS"])
+    # a page built in the background never covers the visible one
+    assert app.views.built("dashboard") and app.current == "scan"
+
+
 def check_glass(app, feed) -> None:
     """The glass layers exist, sit under the cards, and can be switched off without breaking the list."""
     canvas = feed.canvas
@@ -460,6 +485,7 @@ def main() -> int:
     pump(app, lambda: not feed.pending)
     check_glass(app, feed)
     pump(app, lambda: not feed.pending)
+    check_redesign(app)
     check_restore(app, feed)
     pump(app, lambda: not feed.pending)
     scroll_benchmark(app, feed)
