@@ -442,13 +442,14 @@ def main() -> int:
     started = time.perf_counter()
     app = NetGitApp(runner=fake, store=ConfigStore(Path(folder.name) / "config.json", FakeProtector()),
                     http=http, engines=fake_engines())
+    # timers cannot fire before the event loop runs, so nothing may have been probed or requested yet
+    assert not http.calls and not app.info_ready, "a probe or request ran before the window was shown"
     app.update()                                          # the first paint of the dashboard
     cold = time.perf_counter() - started
     print(f"cold start to first paint: {cold * 1000:.0f} ms")
     assert cold < STARTUP_LIMIT_S, f"start-up is slow: {cold:.2f} s"
     # only the dashboard, plus the Scan page the app warms 250 ms after paint (a slow runner may reach it first)
     assert set(app.views) <= {"dashboard", "scan"} and "dashboard" in app.views, list(app.views)
-    assert not http.calls and not app.info_ready                  # no probe or request ran before the window did
     app.report_callback_exception = lambda *exc: errors.append(exc)
     pump(app, lambda: app.info_ready)
     pump(app, lambda: "scan" in app.views)                       # the Scan page is warmed after the first paint
