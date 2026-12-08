@@ -19,22 +19,33 @@ from engine.scan_plan import Engines
 from engine.external import open_unelevated
 
 from . import glass
+from .repaint import RepaintGuard
 from . import theme as t
-from .ai_assistant_tab import AssistantView
-from .connectors_view import ConnectorsView
-from .nmap_view import NmapView
 from .shell import CHECK_LABEL, Header, Sidebar
 from .update_banner import UpdateBanner
-from .views.compare import CompareView
-from .views.dashboard import DashboardView
-from .views.export import ExportView
-from .views.scan import ScanView
-from .views.watch import WatchView
-from .wireshark_view import WiresharkView
 
-VIEWS = {"dashboard": DashboardView, "scan": ScanView, "watch": WatchView,
-         "compare": CompareView, "assistant": AssistantView, "nmap": NmapView, "wireshark": WiresharkView,
-         "connectors": ConnectorsView, "export": ExportView}
+from .pages import VIEW_SPECS
+
+
+class LazyViews(dict):
+    """`views[name]` builds that page on first use; `built()` lists only the pages that exist."""
+
+    def __init__(self, container, app, specs=VIEW_SPECS):
+        super().__init__()
+        self.container, self.app, self.specs = container, app, specs
+
+    def __missing__(self, key):
+        import importlib
+        module, name = self.specs[key]
+        view = getattr(importlib.import_module(module), name)(self.container, self.app)
+        view.grid(row=0, column=0, sticky="nsew")
+        self[key] = view
+        if self.app.report is not None:        # a page opened after a scan starts out showing that scan
+            view.on_report()
+        return view
+
+    def built(self, *names):
+        return [self[n] for n in (names or tuple(self)) if n in self.keys()]
 
 
 def resource_path(*parts: str) -> str:
@@ -95,17 +106,30 @@ class NetGitApp(ctk.CTk):
         self.banner = UpdateBanner(self, self.open_release, lambda: self.banner.grid_remove(), self.open_verify)
         container.grid_columnconfigure(0, weight=1)
         container.grid_rowconfigure(0, weight=1)
-        self.views = {key: cls(container, self) for key, cls in VIEWS.items()}
-        for view in self.views.values():
-            view.grid(row=0, column=0, sticky="nsew")
+        self.views = LazyViews(container, self)
         self.current = ""
         self.show("dashboard")
+        self.guard = RepaintGuard(self)                         # no black boxes after minimize / restore
+        self.guard.on_restore(self._restored)
         self.window_hint = glass.apply_window_hints(self)      # Windows 11 title bar tint; no-op elsewhere
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(60, self._drain)
-        self.refresh_info()
+        # nothing slow runs before the window is on screen: the adapter probe, the next page and the update
+        # check all start from the event loop once the shell has painted
+        self.update_idletasks()
+        self.after(50, self.refresh_info)
+        self.after(250, self._warm)
         if self.automation and self.store.setting("update_check"):
             self.after(1500, self.check_updates)      # let the window settle first
+
+    def _restored(self):
+        for view in self.views.built():
+            view.on_restore()
+
+    def _warm(self):
+        """Build the Scan page while the engineer is still looking at the dashboard."""
+        if not self._closing:
+            self.views["scan"]
 
     # -- updates
     def check_updates(self, manual: bool = False):
@@ -238,8 +262,8 @@ class NetGitApp(ctk.CTk):
         self.views["scan"].scan_finished(
             f"{state} in {report.duration_s} s  ·  {counts['PASS']} pass, {counts['WARN']} warn, "
             f"{counts['FAIL']} fail, {counts['SKIP']} skipped")
-        for name in ("scan", "dashboard", "export", "connectors"):
-            self.views[name].on_report()
+        for view in self.views.built("scan", "dashboard", "export", "connectors"):
+            view.on_report()
         if self.automation:
             self.views["connectors"].scan_completed(report, analysis)
 
@@ -265,8 +289,7 @@ class NetGitApp(ctk.CTk):
     def close(self):
         self._closing = True
         self.scanner.cancel()
-        self.views["watch"].stop()
-        self.views["nmap"].shutdown()
-        self.views["wireshark"].shutdown()
-        self.views["connectors"].shutdown()
+        for name in ("watch", "nmap", "wireshark", "connectors"):
+            for view in self.views.built(name):     # pages that were never opened have nothing to stop
+                getattr(view, "stop" if name == "watch" else "shutdown")()
         self.destroy()

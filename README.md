@@ -53,12 +53,12 @@ flowchart TB
 
 **Windows 10/11 (64-bit)**
 
-1. Download `NetGit-Setup-v4.0.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
+1. Download `NetGit-Setup-v4.1.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
    (or the portable `netgit.exe`).
 2. Run it, read the License Agreement and Privacy Policy, and choose **I accept the agreement**.
 3. Start NetGit from the Start Menu or Desktop shortcut and approve the Windows administrator (UAC) prompt.
 
-Installing 4.0.0 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
+Installing 4.1.0 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
 
 **Linux (x86-64, desktop with Tk)**
 
@@ -259,7 +259,7 @@ Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer, then:
 ```powershell
 pip install -r requirements.txt
 python build.py              # dist\netgit.exe
-python build.py --installer  # also Output\NetGit-Setup-v4.0.0.exe
+python build.py --installer  # also Output\NetGit-Setup-v4.1.0.exe
 python build.py --icon-only  # assets\netgit.ico
 ```
 

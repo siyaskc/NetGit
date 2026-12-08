@@ -5,9 +5,35 @@ supersampled images (cached) and the straight edges are plain rectangles.
 """
 from __future__ import annotations
 
+from functools import lru_cache
+
 from PIL import Image, ImageDraw, ImageTk
 
 from . import theme as t
+
+
+@lru_cache(maxsize=256)
+def corner_tiles(radius: int, fill: str, borders: tuple, line: int, under: str, drop: int) -> tuple:
+    """The supersampled corner images for one card style, computed once per size/colour and then reused."""
+    k = 4
+    size, r = radius * 2 * k, radius * k
+    far = drop * 2
+    quads = ((0, 0, radius, radius), (radius, 0, radius * 2, radius),
+             (0, radius, radius, radius * 2 + far), (radius, radius, radius * 2, radius * 2 + far))
+    tiles = []
+    for quad, border in zip(quads, borders):
+        image = Image.new("RGB", (size, size + far * k), under)
+        draw = ImageDraw.Draw(image)
+        if drop:
+            for offset, color in ((far, t.SHADOW_FAR), (drop, t.SHADOW)):
+                draw.ellipse([0, offset * k, size - 1, size - 1 + offset * k], fill=color)
+                draw.rectangle([0, r, size - 1, r + offset * k], fill=color)
+        draw.ellipse([0, 0, size - 1, size - 1], fill=border or fill)
+        if border:
+            draw.ellipse([line * k, line * k, size - 1 - line * k, size - 1 - line * k], fill=fill)
+        image = image.resize((radius * 2, radius * 2 + far), Image.LANCZOS)
+        tiles.append(image.crop(quad))
+    return tuple(tiles)
 
 
 class Painter:
@@ -58,29 +84,13 @@ class Painter:
         `borders` holds the edge colour of each corner (top-left, top-right, bottom-left, bottom-right), so
         a glass card can catch light along its top and left and fall into shadow along its bottom and right.
         Opaque images matter: Tk on Windows alpha-blends translucent ones in software on every repaint,
-        which makes scrolling expensive.
+        which makes scrolling expensive. The pixels are shared by every canvas (see `corner_tiles`); only the
+        cheap PhotoImage wrappers belong to this one.
         """
         key = (radius, fill, borders, line, under, drop)
         if key not in self._corners:
-            k = 4
-            size, r = radius * 2 * k, radius * k
-            far = drop * 2
-            quads = ((0, 0, radius, radius), (radius, 0, radius * 2, radius),
-                     (0, radius, radius, radius * 2 + far), (radius, radius, radius * 2, radius * 2 + far))
-            tiles = []
-            for quad, border in zip(quads, borders):
-                image = Image.new("RGB", (size, size + far * k), under)
-                draw = ImageDraw.Draw(image)
-                if drop:
-                    for offset, color in ((far, t.SHADOW_FAR), (drop, t.SHADOW)):
-                        draw.ellipse([0, offset * k, size - 1, size - 1 + offset * k], fill=color)
-                        draw.rectangle([0, r, size - 1, r + offset * k], fill=color)
-                draw.ellipse([0, 0, size - 1, size - 1], fill=border or fill)
-                if border:
-                    draw.ellipse([line * k, line * k, size - 1 - line * k, size - 1 - line * k], fill=fill)
-                image = image.resize((radius * 2, radius * 2 + far), Image.LANCZOS)
-                tiles.append(ImageTk.PhotoImage(image.crop(quad), master=self.canvas))
-            self._corners[key] = tiles
+            self._corners[key] = [ImageTk.PhotoImage(image, master=self.canvas)
+                                  for image in corner_tiles(radius, fill, borders, line, under, drop)]
         return self._corners[key]
 
     @staticmethod
