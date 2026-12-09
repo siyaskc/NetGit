@@ -1,3 +1,13 @@
+## NetGit 5.2.1
+
+**Full `5.1.0` feature and module parity restored on the Matte Charcoal-Black & Electric Violet `pywebview` UI.** Read-only by design, 100% offline local HTML5/CSS3/Vanilla JS, default export anonymization preserved.
+
+### What's new in 5.2.1
+
+- **Full Scan & Layer Parity:** Validates `smb_host` and `rdp_host` targets before scanning, groups findings into collapsible Layer sections with per-layer PASS/WARN/FAIL pills, shows live elapsed timing (`0:00`), displays a Local Topology Summary card, and adds one-click quick exports (`PDF`/`HTML`/`TXT`/`JSON`).
+- **Topology & Watch Mode Parity:** Adds `Run Topology Scan`, renders both live traceroute hops and routing tables alongside `Gateway MAC`/`VLAN`/`DNS`/`MTU`, honors raw vs. anonymized copy mode, enforces the 6-target watch cap cleanly, marks card badges `STOPPED` on halt, and surfaces drop/recovery transition timelines with `Copy Log`.
+- **Compare PCs, AI & Tools Parity:** Uses un-anonymized local scan payloads when comparing PCs while warning on anonymized inputs, restores Cloud AI's `restore_values` option, endpoint-change key guard, and readiness check, adds Nmap NSE script inspection, intrusive/public-target confirmation, and `Copy CSV`, adds Wireshark active-adapter selection, `ws_analysing` state, and `Copy Filter`, and adds two-step Threat Intel peer confirmation, Supabase setup SQL copy, URL-change guards, and OS-specific SHA-256 CLI hints.
+
 ## NetGit 5.2.0
 
 **100% free & open-source `pywebview` desktop shell, bundled offline HTML5/CSS3/Vanilla JS, read-only diagnostics.** NetGit never changes system settings and sends nothing unless you explicitly opt in.
@@ -73,7 +83,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v5.2.0.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.2.1.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

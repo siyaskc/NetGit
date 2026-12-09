@@ -119,8 +119,9 @@
                 <p class="page-subtitle">Read-only Layer 1–7 telemetry, interface status, and diagnostic summary.</p>
               </div>
               <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                <button id="dash-run-scan-btn" type="button" class="btn-violet">Run Scan</button>
                 <button type="button" class="btn-skeuo" data-goto="topology">Inspect Topology</button>
-                <button type="button" class="btn-violet" data-goto="assistant">Open AI Assistant</button>
+                <button type="button" class="btn-skeuo" data-goto="assistant">Open AI Assistant</button>
               </div>
             </div>
 
@@ -317,6 +318,7 @@
                     <span id="cnt-pass" class="status-pill pill-pass">0 pass</span>
                     <span id="cnt-warn" class="status-pill pill-warn">0 warn</span>
                     <span id="cnt-fail" class="status-pill pill-fail">0 fail</span>
+                    <span id="cnt-skip" class="status-pill pill-info">0 skip</span>
                   </div>
                   <div class="progress-track" style="width:280px; max-width:100%;">
                     <div id="scan-bar" class="progress-fill-violet" style="width:0%;"></div>
@@ -333,15 +335,39 @@
             <!-- AI Root-Cause Banner (after scan) -->
             <div id="scan-root-banner" class="skeuo-card root-cause-card" style="display:none;"></div>
 
+            <!-- Compact Local Topology Summary (after scan) -->
+            <div id="scan-topo-summary" class="skeuo-card card-pad" style="display:none; flex-direction:column; gap:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span class="card-kicker">Local Topology Summary</span>
+                <button type="button" class="btn-skeuo" data-goto="topology" style="padding:5px 10px; font-size:11px;">Open Full Topology</button>
+              </div>
+              <div id="scan-topo-body" class="skeuo-well" style="padding:10px 12px; font-size:12px; color:var(--text-secondary);"></div>
+            </div>
+
             <!-- Filter & Expandable Diagnostic Cards -->
             <div style="display:flex; flex-direction:column; gap:10px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                 <span style="font-size:13px; font-weight:700; color:#FFFFFF;">Diagnostic Findings</span>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;" id="scan-filter-pills">
-                  <button type="button" data-filter="all" class="btn-violet scan-filter-btn" style="padding:5px 11px; font-size:11px;">All</button>
-                  <button type="button" data-filter="issues" class="btn-skeuo scan-filter-btn" style="padding:5px 11px; font-size:11px;">Issues</button>
-                  <button type="button" data-filter="PASS" class="btn-skeuo scan-filter-btn" style="padding:5px 11px; font-size:11px;">Pass</button>
-                  <button type="button" data-filter="SKIP" class="btn-skeuo scan-filter-btn" style="padding:5px 11px; font-size:11px;">Skipped / Info</button>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;" id="scan-filter-pills">
+                    <button type="button" data-filter="all" class="btn-violet scan-filter-btn" style="padding:5px 11px; font-size:11px;">All</button>
+                    <button type="button" data-filter="issues" class="btn-skeuo scan-filter-btn" style="padding:5px 11px; font-size:11px;">Issues</button>
+                    <button type="button" data-filter="PASS" class="btn-skeuo scan-filter-btn" style="padding:5px 11px; font-size:11px;">Pass</button>
+                    <button type="button" data-filter="SKIP" class="btn-skeuo scan-filter-btn" style="padding:5px 11px; font-size:11px;">Skipped / Info</button>
+                  </div>
+                  <button id="scan-collapse-groups-btn" type="button" class="btn-skeuo" style="padding:5px 11px; font-size:11px;">Collapse Sections</button>
+                </div>
+              </div>
+              <div id="scan-quick-export" class="skeuo-well" style="display:none; padding:9px 12px; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <label style="display:flex; align-items:center; gap:8px; font-size:11.5px; cursor:pointer;">
+                  <input id="scan-export-anon-cb" type="checkbox" checked class="netgit-cb" />
+                  <span>Anonymize quick export</span>
+                </label>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button type="button" data-quick-export="pdf" class="btn-violet scan-qexport-btn" style="padding:5px 10px; font-size:11px;">Export PDF</button>
+                  <button type="button" data-quick-export="html" class="btn-skeuo scan-qexport-btn" style="padding:5px 10px; font-size:11px;">HTML</button>
+                  <button type="button" data-quick-export="txt" class="btn-skeuo scan-qexport-btn" style="padding:5px 10px; font-size:11px;">TXT</button>
+                  <button type="button" data-quick-export="json" class="btn-skeuo scan-qexport-btn" style="padding:5px 10px; font-size:11px;">JSON</button>
                 </div>
               </div>
               <div id="findings-container" style="display:flex; flex-direction:column; gap:10px;"></div>
@@ -363,8 +389,9 @@
                   <input id="topo-anon-cb" type="checkbox" checked class="netgit-cb" />
                   <span>Anonymize view</span>
                 </label>
+                <button id="topo-run-scan-btn" type="button" class="btn-violet">Run Topology Scan</button>
                 <button id="topo-refresh-btn" type="button" class="btn-skeuo">Refresh Neighbors</button>
-                <button id="topo-copy-btn" type="button" class="btn-violet">Copy Anonymized Summary</button>
+                <button id="topo-copy-btn" type="button" class="btn-skeuo">Copy Anonymized Summary</button>
               </div>
             </div>
 
@@ -387,6 +414,7 @@
                   <span style="font-size:14px; font-weight:700; color:#FFFFFF;">Topology · Neighbors &amp; VLAN</span>
                   <span id="topo-neigh-badge" class="mono" style="font-size:11px; color:var(--pass-color);">0 entries</span>
                 </div>
+                <div id="topo-meta-box" class="skeuo-well" style="padding:9px 11px; font-size:11.5px; color:var(--text-secondary);"></div>
                 <div id="topo-neighbors-list" style="display:flex; flex-direction:column; gap:8px;"></div>
               </div>
             </div>
@@ -434,9 +462,10 @@
             <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:10px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                 <span style="font-weight:600; color:#FFFFFF; font-size:12.5px;">● Live Event Feed</span>
-                <div style="display:flex; gap:6px;">
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
                   <button type="button" data-wfilter="all" class="btn-violet watch-filter-btn" style="padding:4px 10px; font-size:11px;">All</button>
                   <button type="button" data-wfilter="issues" class="btn-skeuo watch-filter-btn" style="padding:4px 10px; font-size:11px;">Drops &amp; Spikes Only</button>
+                  <button id="watch-copy-log-btn" type="button" class="btn-skeuo" style="padding:4px 10px; font-size:11px;">Copy Log</button>
                 </div>
               </div>
               <div id="watch-log" class="skeuo-well mono" style="padding:14px; max-height:260px; overflow-y:auto; font-size:11.5px; display:flex; flex-direction:column; gap:6px;">
@@ -454,6 +483,7 @@
                 <h1 class="page-title">Compare PCs</h1>
                 <p class="page-subtitle">Diff two NetGit JSON reports side-by-side to spot configuration drift.</p>
               </div>
+              <button id="cmp-run-btn" type="button" class="btn-violet">Compare Reports</button>
             </div>
 
             <div class="grid-2">
@@ -485,7 +515,8 @@
             </div>
 
             <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
-              <div id="cmp-message" style="font-size:13px; font-weight:600; color:#FFFFFF;">Load two JSON reports (or one current scan + one saved JSON) to compare.</div>
+              <div id="cmp-message" style="font-size:13px; font-weight:600; color:#FFFFFF;">Load two JSON reports (or one current scan + one saved JSON) to compare. Export un-anonymized JSON locally when diffing two PCs.</div>
+              <div id="cmp-anon-warn" class="skeuo-well" style="display:none; padding:10px 12px; font-size:12px; color:var(--warn-color); border-color:var(--warn-border);"></div>
               <div id="cmp-table-wrap" class="skeuo-well table-wrap"></div>
             </div>
           </section>
@@ -591,6 +622,11 @@
               </label>
 
               <label style="display:flex; align-items:center; gap:9px; font-size:12px; cursor:pointer;">
+                <input id="ai-restore-cb" type="checkbox" checked class="netgit-cb" />
+                <span>Restore original host/IP values in Cloud AI answers locally</span>
+              </label>
+
+              <label style="display:flex; align-items:center; gap:9px; font-size:12px; cursor:pointer;">
                 <input id="ai-enable-cb" type="checkbox" class="netgit-cb" />
                 <span>Enable Cloud AI mode in chat</span>
               </label>
@@ -653,9 +689,10 @@
                     <span>Anonymize CSV export</span>
                   </label>
                 </div>
-                <div style="display:flex; gap:8px;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
                   <button id="nmap-run-btn" type="button" class="btn-violet">Start Nmap Scan</button>
                   <button id="nmap-stop-btn" type="button" class="btn-skeuo" disabled>Cancel</button>
+                  <button id="nmap-copy-csv-btn" type="button" class="btn-skeuo" disabled>Copy CSV</button>
                   <button id="nmap-csv-btn" type="button" class="btn-skeuo" disabled>Export CSV…</button>
                 </div>
               </div>
@@ -827,7 +864,10 @@
                 <div id="conn-sync-status" style="font-size:12px; color:var(--text-secondary);"></div>
                 <details class="skeuo-well" style="padding:10px 12px;">
                   <summary style="cursor:pointer; font-size:12px; font-weight:600; color:var(--violet-soft);">View Supabase Insert-Only Setup SQL</summary>
-                  <pre id="conn-supa-sql" class="mono" style="margin-top:8px; font-size:11px; color:var(--text-primary); overflow-x:auto;"></pre>
+                  <div style="margin-top:8px;">
+                    <button id="conn-copy-sql-btn" type="button" class="btn-skeuo" style="padding:4px 10px; font-size:11px; margin-bottom:8px;">Copy Setup SQL</button>
+                    <pre id="conn-supa-sql" class="mono" style="font-size:11px; color:var(--text-primary); overflow-x:auto;"></pre>
+                  </div>
                 </details>
               </div>
             </div>
@@ -894,8 +934,13 @@
                   <div id="verify-digest-text" class="mono" style="font-size:11px; color:var(--text-secondary); word-break:break-all;"></div>
                 </div>
 
-                <div class="skeuo-well" style="padding:11px 12px; font-size:11px; color:var(--text-secondary); line-height:1.45;">
-                  If Windows SmartScreen warns on unsigned releases after a <strong style="color:var(--pass-color);">VERIFIED</strong> match, choose <em>More info &gt; Run anyway</em>. On Linux run <span class="mono">chmod +x netgit-linux-x86_64</span>.
+                <div class="skeuo-well" style="padding:11px 12px; font-size:11px; color:var(--text-secondary); line-height:1.45; display:flex; flex-direction:column; gap:7px;">
+                  <div>Manual CLI verification command:</div>
+                  <div class="cmd-box mono" style="padding:7px 10px;">
+                    <span id="verify-howto-cmd">sha256sum ./netgit-linux-x86_64</span>
+                    <button id="verify-howto-copy" type="button" class="btn-skeuo" style="padding:4px 9px; font-size:10.5px;">Copy Command</button>
+                  </div>
+                  <div>If Windows SmartScreen warns on unsigned releases after a <strong style="color:var(--pass-color);">VERIFIED</strong> match, choose <em>More info &gt; Run anyway</em>. On Linux run <span class="mono">chmod +x netgit-linux-x86_64</span>.</div>
                 </div>
               </div>
             </div>
