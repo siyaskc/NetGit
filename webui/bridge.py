@@ -35,7 +35,8 @@ from core.connectors import (
     webhook_kind,
 )
 from core.export import build_payload, default_filename, render_text, save_report
-from core.models import Status
+from core.models import ScanOptions, Status
+from core.netutil import is_valid_target
 from core.profiles import BY_KEY, GROUPS, IT_DEFAULT, MODULES, PRESETS, ordered
 from core.runner import Runner
 from core.scanner import Scanner
@@ -51,7 +52,6 @@ from core.updater import (
 from core.watch import WatchMonitor
 from engine import analyze
 from engine.scan_plan import Engines, Targets, build_plan
-from core.models import ScanOptions
 
 from .paths import reduced_motion_enabled
 
@@ -181,6 +181,8 @@ def _report_bundle(report, analysis, snapshot: Snapshot | None = None) -> dict[s
     counts = report.counts()
     domains = _domain_scores(report)
     topo = _serialize_topology(extract_topology(report, snapshot or report.snapshot, anonymize=False))
+    mtu_res = report.get("mtu")
+    topo["mtu_summary"] = mtu_res.summary if mtu_res else ""
     lat_res = report.get("latency")
     lat_facts = (lat_res.facts or {}) if lat_res else {}
     gw_res = report.get("gateway")
@@ -270,6 +272,7 @@ class NetGitBridge:
 
         self._ai_offline = None
         self._ai_cloud = None
+        self._ai_restore_values = True
         self._ai_jobs = itertools.count(1)
         self._ai_current_job = 0
 
@@ -388,12 +391,14 @@ class NetGitBridge:
         return {
             "privacy_notice": ai.PRIVACY_NOTICE,
             "providers": ai.PROVIDERS,
+            "suggestions": list(ai.SUGGESTIONS),
             "settings": {
                 "ai_cloud": bool(self._store.setting("ai_cloud")),
                 "ai_notice_ack": bool(self._store.setting("ai_notice_ack")),
                 "ai_provider": self._store.setting("ai_provider"),
                 "ai_model": self._store.setting("ai_model"),
                 "ai_endpoint": self._store.setting("ai_endpoint"),
+                "ai_restore": bool(self._ai_restore_values),
                 "has_key": self._store.has("ai_key"),
             },
         }
@@ -443,6 +448,11 @@ class NetGitBridge:
             "plan_counts": self.count_plan(list(IT_DEFAULT)),
             "snapshot": snap_data,
             "report": report_data,
+            "verify_how_to": (
+                "Get-FileHash .\\netgit.exe -Algorithm SHA256"
+                if osinfo.IS_WINDOWS else
+                "sha256sum ./netgit-linux-x86_64"
+            ),
             "update_check": bool(self._store.setting("update_check")),
             "update_info": self._serialize_update(self._update_info) if self._update_info else None,
             "connectors": self._connector_summary(),
@@ -487,22 +497,38 @@ class NetGitBridge:
             sites=str(td.get("sites") or ""),
         )
         opts = ScanOptions(
-            smb_host=str(td.get("smb_host") or ""),
-            rdp_host=str(td.get("rdp_host") or ""),
+            smb_host=str(td.get("smb_host") or "").strip(),
+            rdp_host=str(td.get("rdp_host") or "").strip(),
         )
         return targets, opts
 
+    def _validate_and_build_plan(self, mod_keys: list[str], targets_dict: dict[str, Any] | None, engines=None):
+        t_obj, opts = self._build_plan_from_params(mod_keys, targets_dict)
+        if opts.smb_host and not is_valid_target(opts.smb_host):
+            raise ValueError(f"Check the File server (SMB) host: {opts.smb_host!r} is not a valid IP or hostname.")
+        if opts.rdp_host and not is_valid_target(opts.rdp_host):
+            raise ValueError(f"Check the Remote desktop (RDP) host: {opts.rdp_host!r} is not a valid IP or hostname.")
+        return build_plan(mod_keys, t_obj, opts, engines or self._engines)
+
     def count_plan(self, selected: list[str], targets: dict[str, Any] | None = None, engines=None) -> dict[str, Any]:
         mods = ordered(selected)
-        t_obj, opts = self._build_plan_from_params(selected, targets)
-        plan = build_plan([m.key for m in mods], t_obj, opts, engines or self._engines)
+        try:
+            plan = self._validate_and_build_plan([m.key for m in mods], targets, engines or self._engines)
+            err = ""
+            checks = len(plan.checks)
+            stages = len(plan.stages)
+        except ValueError as exc:
+            err = str(exc)
+            checks = 0
+            stages = 0
         return {
             "modules": len(mods),
             "total_modules": len(MODULES),
-            "checks": len(plan.checks),
-            "stages": len(plan.stages),
+            "checks": checks,
+            "stages": stages,
             "requires_consent": "sweep" in {m.key for m in mods},
             "selected": [m.key for m in mods],
+            "error": err,
         }
 
     def start_scan(self, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -518,14 +544,16 @@ class NetGitBridge:
                 "error": "Confirm that you are authorized to scan this network (or uncheck Port & LAN Sweep).",
                 "needs_consent": True,
             }
+        try:
+            plan = self._validate_and_build_plan([m.key for m in mods], params.get("targets"), self._engines)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "open_targets": True}
         with self._lock:
             if self._scanning:
                 return {"ok": False, "error": "A scan is already running."}
             self._scanning = True
             self._scan_started = time.monotonic()
 
-        t_obj, opts = self._build_plan_from_params([m.key for m in mods], params.get("targets"))
-        plan = build_plan([m.key for m in mods], t_obj, opts, self._engines)
         total_est = len(plan.checks) + len(plan.stages)
         counts = {"PASS": 0, "WARN": 0, "FAIL": 0, "INFO": 0, "SKIP": 0}
         self._emit("scan_started", {"total": total_est, "modules": len(mods)})
@@ -619,7 +647,10 @@ class NetGitBridge:
             with self._lock:
                 self._snapshot = snap
         data = extract_topology(self._report, snap, anonymize=bool(anonymize))
-        return {"ok": True, "topology": _serialize_topology(data)}
+        payload = _serialize_topology(data)
+        mtu_res = self._report.get("mtu") if self._report else None
+        payload["mtu_summary"] = mtu_res.summary if mtu_res else ""
+        return {"ok": True, "topology": payload}
 
     # ------------------------------------------------------------------
     # Watch Mode
@@ -638,7 +669,9 @@ class NetGitBridge:
         params = params or {}
         raw_targets = str(params.get("targets") or "").strip()
         targets = [t for t in re.split(r"[\s,]+", raw_targets) if t] or self.default_watch_targets()
-        targets = list(dict.fromkeys(targets))[:6]
+        targets = list(dict.fromkeys(targets))
+        if len(targets) > 6:
+            return {"ok": False, "error": f"Watch up to 6 targets at once ({len(targets)} entered)."}
         interval = float(params.get("interval") or 2.0)
         interval = max(0.5, min(30.0, interval))
 
@@ -689,6 +722,7 @@ class NetGitBridge:
                 "verdict": msg,
                 "verdict_level": verdict_level,
                 "event": event_entry,
+                "events": list(mon.events),
             })
 
         try:
@@ -705,6 +739,7 @@ class NetGitBridge:
         self._watch = None
         if mon is not None:
             mon.stop()
+        self._emit("watch_stopped", {"running": False})
         return {"ok": True, "running": False}
 
     # ------------------------------------------------------------------
@@ -754,7 +789,7 @@ class NetGitBridge:
     def compare_use_current(self, side: str) -> dict[str, Any]:
         if self._report is None:
             return {"ok": False, "error": "Run a Full 360° Scan first to use the current PC."}
-        payload = build_payload(self._report, self._analysis, anonymize=True)
+        payload = build_payload(self._report, self._analysis, anonymize=False)
         label = f"Current Scan ({payload['system'].get('hostname', 'This PC')})"
         return self._set_compare_side(side, payload, label)
 
@@ -781,6 +816,15 @@ class NetGitBridge:
         right_info = self._report_summary_card(self._compare_right, self._compare_right_label) if self._compare_right else None
         diffs = []
         message = "Select or load both Baseline and Target reports."
+        anon_warn = bool(
+            (self._compare_left and self._compare_left.get("anonymized"))
+            or (self._compare_right and self._compare_right.get("anonymized"))
+        )
+        note = (
+            "Warning: one or both reports are anonymized — masked placeholders (<PRIVATE-IP-1>, etc.) "
+            "cannot be compared reliably between PCs. Export un-anonymized JSON locally to compare."
+            if anon_warn else ""
+        )
         if self._compare_left and self._compare_right:
             raw_diffs = compare_reports(self._compare_left, self._compare_right)
             diffs = [
@@ -804,6 +848,8 @@ class NetGitBridge:
             "right": right_info,
             "differences": diffs,
             "message": message,
+            "anonymized_warning": anon_warn,
+            "note": note,
         }
 
     # ------------------------------------------------------------------
@@ -815,7 +861,13 @@ class NetGitBridge:
             self._ai_offline = ai.OfflineAgent(self._runner.platform)
         if self._ai_cloud is None:
             self._ai_cloud = ai.CloudAssistant(self._store, self._http)
+        self._ai_cloud.restore_values = bool(self._ai_restore_values)
         return ai
+
+    def ai_check_cloud(self) -> dict[str, Any]:
+        self._ensure_ai()
+        reason = self._ai_cloud.not_ready()
+        return {"ok": not bool(reason), "error": reason or ""}
 
     def ai_ask(self, question: str, mode: str = "offline") -> dict[str, Any]:
         ai = self._ensure_ai()
@@ -842,6 +894,7 @@ class NetGitBridge:
         self._ai_current_job = job
 
         def work():
+            self._ai_cloud.restore_values = bool(self._ai_restore_values)
             return self._ai_cloud.ask(q, self._report, self._analysis)
 
         def deliver(kind: str, value):
@@ -901,10 +954,19 @@ class NetGitBridge:
                 "ai_model": model,
                 "ai_endpoint": endpoint,
             }
+            prev_provider = str(self._store.setting("ai_provider") or "")
+            prev_endpoint = str(self._store.setting("ai_endpoint") or "")
+            endpoint_changed = (provider != prev_provider) or (provider == "openai" and endpoint != prev_endpoint)
+            if endpoint_changed and not new_key and (self._store.has("ai_key") or settings["ai_cloud"]):
+                raise ConnectorError("The endpoint changed, so paste that service's key again.")
             if settings["ai_cloud"] and not settings["ai_notice_ack"]:
                 raise ConnectorError("Accept the Cloud AI privacy notice before enabling Cloud AI.")
             if settings["ai_cloud"] and not (secrets.get("ai_key") or self._store.has("ai_key")):
                 raise ConnectorError("Save an API key before enabling Cloud AI.")
+
+            if "ai_restore" in data:
+                self._ai_restore_values = bool(data["ai_restore"])
+                self._ai_cloud.restore_values = self._ai_restore_values
 
             self._store.update(secrets=secrets, settings=settings)
             return {"ok": True, "ai": self._ai_summary(), "message": "Cloud AI settings saved locally."}
@@ -973,6 +1035,17 @@ class NetGitBridge:
         if self._nmap_job is not None:
             return {"ok": False, "error": "An Nmap scan is already running."}
 
+        intrusive = bool(profile.intrusive)
+        public = nmap.has_public_target(targets)
+        if (intrusive or public) and not params.get("confirmed"):
+            notes = []
+            if intrusive:
+                notes.append("Vulnerability scripts send active probes that can alert or disrupt sensitive services.")
+            if public:
+                notes.append("One or more targets are public IP addresses outside private network space.")
+            notes.append("Confirm you want to proceed with this scan.")
+            return {"ok": False, "needs_confirm": True, "warning": "\n\n".join(notes)}
+
         job = nmap.NmapScan(self._nmap_path, profile, targets)
         self._nmap_job = job
         started = time.monotonic()
@@ -999,10 +1072,12 @@ class NetGitBridge:
                     "vendor": h.vendor,
                     "os_guess": h.os_guess,
                     "vulnerable": h.vulnerable,
+                    "scripts": [{"id": sid, "output": out} for sid, out in (h.scripts or ())],
                     "ports": [
                         {
                             "number": p.number, "protocol": p.protocol, "state": p.state,
                             "service": p.service, "version": p.version, "vulnerable": p.vulnerable,
+                            "scripts": [{"id": sid, "output": out} for sid, out in (p.scripts or ())],
                         }
                         for p in h.ports
                     ],
@@ -1027,6 +1102,12 @@ class NetGitBridge:
         if job is not None:
             job.cancel()
         return {"ok": True}
+
+    def nmap_copy_csv(self, anonymize: bool = True) -> dict[str, Any]:
+        from engine import nmap_tool as nmap
+        if not self._nmap_hosts:
+            return {"ok": False, "error": "Run an Nmap scan first."}
+        return {"ok": True, "csv": nmap.to_csv(self._nmap_hosts, anonymize=bool(anonymize))}
 
     def nmap_export_csv(self, anonymize: bool = True, path: str | None = None) -> dict[str, Any]:
         from engine import nmap_tool as nmap
@@ -1070,10 +1151,43 @@ class NetGitBridge:
             items = lister(self._ws_tools)
         except Exception as exc:
             return {"ok": False, "error": str(exc), "interfaces": []}
-        self._ws_interfaces = {f"{i.name} ({i.device})": i.device for i in items}
+        seen: set[tuple[str, str]] = set()
+        deduped = []
+        for i in items:
+            key = (i.name, i.device)
+            if key not in seen:
+                seen.add(key)
+                deduped.append(i)
+        name_counts: dict[str, int] = {}
+        for i in deduped:
+            name_counts[i.name] = name_counts.get(i.name, 0) + 1
+
+        adapter_hint = ((self._snapshot.active_adapter or {}).get("name") or "") if self._snapshot else ""
+        recommended_device = ""
+        if adapter_hint:
+            hint_low = adapter_hint.lower()
+            for i in deduped:
+                if hint_low in i.name.lower() or i.name.lower() in hint_low:
+                    recommended_device = i.device
+                    break
+        if not recommended_device and deduped:
+            for i in deduped:
+                if "loopback" not in i.name.lower() and i.device != "lo":
+                    recommended_device = i.device
+                    break
+
+        iface_list = []
+        self._ws_interfaces = {}
+        for i in deduped:
+            label = f"{i.name} ({i.device})" if name_counts.get(i.name, 0) > 1 or i.name != i.device else i.name
+            if label in self._ws_interfaces:
+                label = f"{i.name} ({i.device})"
+            self._ws_interfaces[label] = i.device
+            iface_list.append({"label": label, "device": i.device, "name": i.name})
         return {
             "ok": True,
-            "interfaces": [{"label": f"{i.name} ({i.device})", "device": i.device, "name": i.name} for i in items],
+            "interfaces": iface_list,
+            "recommended_device": recommended_device,
         }
 
     def ws_start(self, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1116,9 +1230,11 @@ class NetGitBridge:
             headline_text = ""
             if not err and not job.cancelled and path.is_file():
                 try:
+                    self._emit("ws_analysing", {"elapsed_s": round(time.monotonic() - started, 1)})
                     packets = ws.decode(self._ws_tools, path)
-                    insights = [_serialize_result(r) for r in ws.analyze_packets(packets, chosen.key)]
-                    headline_text = ws.headline(ws.analyze_packets(packets, chosen.key))
+                    analyzed = ws.analyze_packets(packets, chosen.key)
+                    insights = [_serialize_result(r) for r in analyzed]
+                    headline_text = ws.headline(analyzed)
                 except Exception as exc:
                     err = str(exc)
             with self._lock:
@@ -1176,15 +1292,18 @@ class NetGitBridge:
             if section == "threats":
                 ab = str(data.get("abuseipdb_key") or "").strip()
                 vt = str(data.get("virustotal_key") or "").strip()
+                if not ab and not vt:
+                    raise ConnectorError("Type a key first.")
                 if ab:
                     secrets["abuseipdb_key"] = validate_api_key(ab)
                 if vt:
                     secrets["virustotal_key"] = validate_api_key(vt)
             elif section == "alerts":
                 wh = str(data.get("webhook_url") or "").strip()
-                if wh:
-                    webhook_kind(wh)
-                    secrets["webhook_url"] = wh
+                if not wh:
+                    raise ConnectorError("Paste a webhook URL first.")
+                webhook_kind(wh)
+                secrets["webhook_url"] = wh
                 if "alert_auto" in data:
                     settings["alert_auto"] = bool(data["alert_auto"])
                 if "alert_anonymize" in data:
@@ -1192,8 +1311,15 @@ class NetGitBridge:
             elif section == "sync":
                 url = str(data.get("supabase_url") or "").strip()
                 key = str(data.get("supabase_key") or "").strip()
-                if url:
-                    settings["supabase_url"] = validate_supabase_url(url)
+                prev_url = str(self._store.setting("supabase_url") or "")
+                if not url:
+                    raise ConnectorError("Enter a Supabase project URL first.")
+                validated_url = validate_supabase_url(url)
+                if not key and validated_url != prev_url and self._store.has("supabase_key"):
+                    raise ConnectorError("The project URL changed, so paste that project's key too.")
+                if not key and not self._store.has("supabase_key"):
+                    raise ConnectorError("Paste your Supabase publishable/anon key as well.")
+                settings["supabase_url"] = validated_url
                 if key:
                     secrets["supabase_key"] = validate_supabase_key(key)
                 if "sync_auto" in data:
@@ -1228,6 +1354,22 @@ class NetGitBridge:
             return {"ok": True, "connectors": self._connector_summary()}
         except ConnectorError as exc:
             return {"ok": False, "error": str(exc)}
+
+    def connector_preview_peers(self) -> dict[str, Any]:
+        if not (self._store.has("abuseipdb_key") or self._store.has("virustotal_key")):
+            return {"ok": False, "error": "Save an AbuseIPDB or VirusTotal API key first."}
+        peers = collect_peers(self._runner)
+        services = []
+        if self._store.has("abuseipdb_key"):
+            services.append("AbuseIPDB")
+        if self._store.has("virustotal_key"):
+            services.append("VirusTotal")
+        return {
+            "ok": True,
+            "count": len(peers),
+            "services": services,
+            "peers": list(peers[:10]),
+        }
 
     def connector_check_peers(self) -> dict[str, Any]:
         if not (self._store.has("abuseipdb_key") or self._store.has("virustotal_key")):

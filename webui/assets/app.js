@@ -1,4 +1,4 @@
-/* NetGit v5.2.0 Desktop Client (100% local offline JS wired to pywebview js_api) */
+/* NetGit v5.2.1 Desktop Client (100% local offline JS wired to pywebview js_api) */
 (() => {
   'use strict';
 
@@ -49,8 +49,12 @@
     watchEvents: [],
     aiMode: 'offline',
     expandedCards: new Set(),
+    collapsedGroups: new Set(),
     streamedResults: [],
+    scanClockTimer: null,
+    scanStartedAt: 0,
     nmapLoaded: false,
+    nmapLastHosts: [],
     wsLoaded: false,
     wsDuration: 10,
     verifyFilePath: '',
@@ -205,8 +209,8 @@
     $('dash-endpoint-sub').textContent = subParts.join(' • ') || 'Ready';
     $('dash-gw-ip').textContent = snap.gateway || 'No gateway';
 
-    if (!$('nmap-target-inp').value.trim() && snap.subnet && snap.local_ip) {
-      // let nmap_detect populate canonical default
+    if (!$('watch-targets-input').value.trim() && snap.gateway && !state.watchRunning) {
+      populateWatchDefaults();
     }
   }
 
@@ -240,7 +244,11 @@
     vPill.textContent = verdict;
     vPill.className = `status-pill ${counts.FAIL ? 'pill-fail' : counts.WARN ? 'pill-warn' : 'pill-pass'}`;
     $('dash-scan-val').textContent = `${counts.PASS || 0} pass · ${counts.WARN || 0} warn · ${counts.FAIL || 0} fail`;
-    $('dash-scan-sub').textContent = `Completed in ${bundle.duration_s} s${bundle.cancelled ? ' (partial)' : ''}`;
+    const extraCounts = [
+      counts.SKIP ? `${counts.SKIP} skipped` : '',
+      counts.INFO ? `${counts.INFO} info` : '',
+    ].filter(Boolean).join(' · ');
+    $('dash-scan-sub').textContent = `Completed in ${bundle.duration_s} s${bundle.cancelled ? ' (partial)' : ''}${extraCounts ? ` • ${extraCounts}` : ''}`;
 
     const metrics = bundle.metrics || {};
     $('dash-dns-val').textContent = `DNS: ${metrics['DNS health'] || '–'}`;
@@ -414,7 +422,7 @@
     };
   }
 
-  function updateScanRing(pct, sub, head, pass, warn, fail, done, total, elapsedSec) {
+  function updateScanRing(pct, sub, head, pass, warn, fail, done, total, elapsedSec, skip = 0) {
     const clamped = Math.max(0, Math.min(100, pct));
     $('scan-ring').style.strokeDashoffset = String(RING_CIRC - (clamped / 100) * RING_CIRC);
     $('scan-bar').style.width = `${clamped}%`;
@@ -426,20 +434,48 @@
     $('cnt-pass').textContent = `${pass} pass`;
     $('cnt-warn').textContent = `${warn} warn`;
     $('cnt-fail').textContent = `${fail} fail`;
+    if ($('cnt-skip')) $('cnt-skip').textContent = `${skip} skip`;
   }
 
-  async function startFullScan() {
+  function startScanClock() {
+    stopScanClock();
+    state.scanStartedAt = Date.now();
+    state.scanClockTimer = setInterval(() => {
+      if (!state.scanning) return;
+      $('scan-time').textContent = formatDuration((Date.now() - state.scanStartedAt) / 1000);
+    }, 500);
+  }
+
+  function stopScanClock() {
+    if (state.scanClockTimer) {
+      clearInterval(state.scanClockTimer);
+      state.scanClockTimer = null;
+    }
+  }
+
+  async function startFullScan(overrideModules = null) {
     if (state.scanning) return;
     const a = api();
     if (!a) return;
+    const mods = overrideModules ? Array.from(overrideModules) : Array.from(state.selectedModules);
+    if (overrideModules) {
+      state.selectedModules = new Set(mods);
+      renderProfilePills();
+      renderModulesGrid();
+      refreshPlanCounters();
+    }
     const params = {
-      modules: Array.from(state.selectedModules),
+      modules: mods,
       targets: gatherScanTargets(),
       sweep_authorized: $('scan-auth-cb').checked,
     };
     const res = await a.start_scan(params);
     if (!res.ok) {
       showToast(res.error || 'Cannot start scan.');
+      if (res.open_targets) {
+        $('targets-panel').style.display = 'grid';
+        $('targets-arrow').textContent = '▾';
+      }
       if (res.needs_consent) {
         const banner = $('scan-consent-label');
         banner.classList.add('flash');
@@ -450,12 +486,39 @@
     state.scanning = true;
     state.streamedResults = [];
     state.expandedCards.clear();
+    state.collapsedGroups.clear();
     $('scan-root-banner').style.display = 'none';
+    if ($('scan-quick-export')) $('scan-quick-export').style.display = 'none';
     $('run-scan-btn').disabled = true;
     $('topbar-scan-btn').disabled = true;
+    if ($('topo-run-scan-btn')) $('topo-run-scan-btn').disabled = true;
+    if ($('dash-run-scan-btn')) $('dash-run-scan-btn').disabled = true;
     $('cancel-scan-btn').disabled = false;
-    updateScanRing(2, 'running', 'Starting Layer 1–7 checks…', 0, 0, 0, 0, res.total || 0, 0);
+    startScanClock();
+    updateScanRing(2, 'running', 'Starting Layer 1–7 checks…', 0, 0, 0, 0, res.total || 0, 0, 0);
     renderFindings();
+  }
+
+  function renderScanTopoSummary(bundle) {
+    const card = $('scan-topo-summary');
+    const body = $('scan-topo-body');
+    if (!card || !body) return;
+    const t = bundle && bundle.topology;
+    if (!t) {
+      card.style.display = 'none';
+      return;
+    }
+    const bits = [
+      `Adapter: ${t.adapter || '–'}`,
+      `Gateway: ${t.gateway || '–'}`,
+      `Subnet: ${t.subnet || '–'}`,
+      `Neighbors: ${(t.neighbors || []).length}`,
+      `Hops: ${(t.hops || []).length}`,
+      t.vlan ? `VLAN: ${t.vlan}` : '',
+      t.mtu_summary ? `MTU: ${t.mtu_summary}` : '',
+    ].filter(Boolean);
+    body.textContent = bits.join('  •  ');
+    card.style.display = 'flex';
   }
 
   function renderFindings() {
@@ -466,6 +529,11 @@
       : state.streamedResults;
     const q = state.searchQuery.trim().toLowerCase();
     const f = state.scanFilter;
+
+    const qexp = $('scan-quick-export');
+    if (qexp) {
+      qexp.style.display = list.length && !state.scanning ? 'flex' : 'none';
+    }
 
     const filtered = list.filter((r) => {
       if (f === 'issues' && r.status !== 'FAIL' && r.status !== 'WARN') return false;
@@ -486,39 +554,89 @@
       return;
     }
 
-    box.innerHTML = filtered.map((r, idx) => {
-      const key = r.check_id || `idx_${idx}`;
-      const isOpen = state.expandedCards.has(key);
-      const detailsHtml = (r.details || []).map((d) => `<div style="margin-top:4px; color:var(--text-secondary);">• ${esc(d)}</div>`).join('');
-      const recHtml = r.recommendation
-        ? `<div style="margin-top:8px; color:var(--text-primary);"><strong style="color:var(--violet-soft);">Recommendation:</strong> ${esc(r.recommendation)}</div>`
-        : '';
-      const cmdHtml = r.fix_command
-        ? `<div class="skeuo-well cmd-box mono" style="margin-top:8px;">
-             <span>${esc(r.fix_command)}</span>
-             <button type="button" class="btn-skeuo copy-cmd-btn" data-cmd="${esc(r.fix_command)}" style="padding:4px 9px; font-size:10.5px;">Copy Command</button>
-           </div>`
-        : '';
+    const groups = new Map();
+    filtered.forEach((r, idx) => {
+      const layer = r.layer || 'Diagnostics';
+      if (!groups.has(layer)) groups.set(layer, []);
+      groups.get(layer).push({ r, idx });
+    });
+
+    const cbtn = $('scan-collapse-groups-btn');
+    if (cbtn) {
+      const allCollapsed = groups.size > 0 && Array.from(groups.keys()).every((g) => state.collapsedGroups.has(g));
+      cbtn.textContent = allCollapsed ? 'Expand Sections' : 'Collapse Sections';
+    }
+
+    box.innerHTML = Array.from(groups.entries()).map(([layer, entries]) => {
+      const grpCollapsed = state.collapsedGroups.has(layer);
+      const counts = entries.reduce((acc, { r }) => {
+        acc[r.status] = (acc[r.status] || 0) + 1;
+        return acc;
+      }, {});
+      const statBadges = [
+        counts.FAIL ? `<span class="status-pill pill-fail">${counts.FAIL} fail</span>` : '',
+        counts.WARN ? `<span class="status-pill pill-warn">${counts.WARN} warn</span>` : '',
+        counts.PASS ? `<span class="status-pill pill-pass">${counts.PASS} pass</span>` : '',
+      ].filter(Boolean).join(' ');
+
+      const cardsHtml = grpCollapsed ? '' : entries.map(({ r, idx }) => {
+        const key = r.check_id || `idx_${idx}`;
+        const isOpen = state.expandedCards.has(key);
+        const detailsHtml = (r.details || []).map((d) => `<div style="margin-top:4px; color:var(--text-secondary);">• ${esc(d)}</div>`).join('');
+        const recHtml = r.recommendation
+          ? `<div style="margin-top:8px; color:var(--text-primary);"><strong style="color:var(--violet-soft);">Recommendation:</strong> ${esc(r.recommendation)}</div>`
+          : '';
+        const cmdHtml = r.fix_command
+          ? `<div class="skeuo-well cmd-box mono" style="margin-top:8px;">
+               <span>${esc(r.fix_command)}</span>
+               <button type="button" class="btn-skeuo copy-cmd-btn" data-cmd="${esc(r.fix_command)}" style="padding:4px 9px; font-size:10.5px;">Copy Command</button>
+             </div>`
+          : '';
+
+        return `
+          <div class="skeuo-card skeuo-interactive" style="overflow:hidden;">
+            <button type="button" data-fkey="${esc(key)}" class="f-toggle" style="width:100%; background:none; border:none; color:inherit; padding:13px 16px; display:flex; align-items:center; justify-content:space-between; gap:12px; text-align:left; cursor:pointer;">
+              <div style="min-width:0;">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span style="font-size:13px; font-weight:700; color:#FFFFFF;">${esc(r.title)}</span>
+                  <span class="status-pill ${statusClass(r.status)}">${esc(r.status)}</span>
+                </div>
+                <div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">${esc(r.summary)}</div>
+              </div>
+              <span style="font-size:11px; color:var(--text-secondary);">${isOpen ? '▲' : '▼'}</span>
+            </button>
+            <div style="display:${isOpen ? 'block' : 'none'}; padding:10px 16px 14px; border-top:1px solid rgba(255,255,255,0.05); font-size:12px;">
+              ${detailsHtml}${recHtml}${cmdHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
 
       return `
-        <div class="skeuo-card skeuo-interactive" style="overflow:hidden;">
-          <button type="button" data-fkey="${esc(key)}" class="f-toggle" style="width:100%; background:none; border:none; color:inherit; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; gap:12px; text-align:left; cursor:pointer;">
-            <div style="min-width:0;">
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span style="font-size:13px; font-weight:700; color:#FFFFFF;">${esc(r.title)}</span>
-                <span class="status-pill ${statusClass(r.status)}">${esc(r.status)}</span>
-                <span class="mono" style="font-size:10.5px; color:var(--text-muted);">${esc(r.layer)}</span>
-              </div>
-              <div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">${esc(r.summary)}</div>
-            </div>
-            <span style="font-size:11px; color:var(--text-secondary);">${isOpen ? '▲' : '▼'}</span>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <button type="button" data-layer="${esc(layer)}" class="skeuo-well layer-toggle-btn" style="padding:9px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; border:1px solid rgba(168,85,247,0.22); cursor:pointer; color:inherit; text-align:left;">
+            <span style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span style="font-size:12px; font-weight:700; color:var(--violet-soft);">${esc(layer)}</span>
+              <span class="mono" style="font-size:11px; color:var(--text-muted);">(${entries.length})</span>
+            </span>
+            <span style="display:flex; align-items:center; gap:6px;">
+              ${statBadges}
+              <span style="font-size:11px; color:var(--text-secondary); margin-left:4px;">${grpCollapsed ? '▸' : '▾'}</span>
+            </span>
           </button>
-          <div style="display:${isOpen ? 'block' : 'none'}; padding:10px 18px 14px; border-top:1px solid rgba(255,255,255,0.05); font-size:12px;">
-            ${detailsHtml}${recHtml}${cmdHtml}
-          </div>
+          ${cardsHtml}
         </div>
       `;
     }).join('');
+
+    box.querySelectorAll('.layer-toggle-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const layer = btn.dataset.layer;
+        if (state.collapsedGroups.has(layer)) state.collapsedGroups.delete(layer);
+        else state.collapsedGroups.add(layer);
+        renderFindings();
+      });
+    });
 
     box.querySelectorAll('.f-toggle').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -583,8 +701,21 @@
   function renderTopologyData(t) {
     const vlanLabel = t.vlan ? `VLAN ${t.vlan}` : 'VLAN N/A';
     $('topo-badge').textContent = `${t.subnet || 'No subnet'} • ${vlanLabel}`;
-    $('topo-mtu-badge').textContent = `${t.adapter || 'Adapter'} • ${t.hops.length} hop(s)`;
-    $('topo-neigh-badge').textContent = `${t.neighbors.length} neighbor(s)`;
+    $('topo-mtu-badge').textContent = `${t.adapter || 'Adapter'} • ${(t.hops || []).length} hop(s)${t.mtu_summary ? ` • ${t.mtu_summary}` : ''}`;
+    $('topo-neigh-badge').textContent = `${(t.neighbors || []).length} neighbor(s)`;
+    const copyBtn = $('topo-copy-btn');
+    if (copyBtn) copyBtn.textContent = t.anonymized ? 'Copy Anonymized Summary' : 'Copy Raw Summary';
+
+    const metaBox = $('topo-meta-box');
+    if (metaBox) {
+      const dnsList = (t.dns_servers || []).join(', ') || '–';
+      metaBox.innerHTML = [
+        `<span>Gateway MAC: <strong class="mono">${esc(t.gateway_mac || '–')}</strong></span>`,
+        `<span>VLAN: <strong class="mono">${esc(t.vlan || '–')}</strong></span>`,
+        `<span>DNS: <strong class="mono">${esc(dnsList)}</strong></span>`,
+        t.mtu_summary ? `<span>MTU: <strong>${esc(t.mtu_summary)}</strong></span>` : '',
+      ].filter(Boolean).join(' &nbsp;•&nbsp; ');
+    }
 
     const inetTxt = t.internet_ok === true ? 'Reachable' : t.internet_ok === false ? 'Unreachable' : 'Not tested';
     const inetColor = t.internet_ok === true ? 'var(--pass-color)' : t.internet_ok === false ? 'var(--fail-color)' : 'var(--violet-soft)';
@@ -608,8 +739,8 @@
       </div>
       <div class="skeuo-well topo-node">
         <div style="font-size:10px; color:var(--text-secondary); font-weight:700;">TRANSIT PATH</div>
-        <div style="font-size:13px; font-weight:700; color:#FFFFFF; margin-top:4px;">${t.hops.length} Hop(s)</div>
-        <div class="mono" style="font-size:11px; color:var(--text-secondary); margin-top:3px;">${t.routes.length} Route(s)</div>
+        <div style="font-size:13px; font-weight:700; color:#FFFFFF; margin-top:4px;">${(t.hops || []).length} Hop(s)</div>
+        <div class="mono" style="font-size:11px; color:var(--text-secondary); margin-top:3px;">${(t.routes || []).length} Route(s)</div>
       </div>
       <div class="skeuo-well topo-node">
         <div style="font-size:10px; color:var(--violet-soft); font-weight:700;">INTERNET / DNS</div>
@@ -619,34 +750,41 @@
     `;
 
     const hopsEl = $('topo-hops-list');
+    const blocks = [];
     if (t.hops && t.hops.length) {
-      hopsEl.innerHTML = t.hops.map((h) => {
+      blocks.push('<div style="font-size:11px; font-weight:700; color:var(--violet-soft);">PATH TRACE HOPS</div>');
+      t.hops.forEach((h) => {
         const ms = h.avg_ms != null ? `${h.avg_ms} ms` : 'timeout / *';
         const clr = h.avg_ms == null ? 'var(--text-muted)' : h.avg_ms > 80 ? 'var(--warn-color)' : 'var(--pass-color)';
-        return `
+        blocks.push(`
           <div class="skeuo-well" style="padding:10px 12px; display:flex; justify-content:space-between; font-size:12px;">
             <span>Hop ${esc(h.hop)}</span>
             <span class="mono" style="color:${clr};">${esc(h.ip || '*')} (${esc(ms)})</span>
           </div>
-        `;
-      }).join('');
-    } else if (t.routes && t.routes.length) {
-      hopsEl.innerHTML = t.routes.slice(0, 8).map((r) => `
-        <div class="skeuo-well" style="padding:10px 12px; display:flex; justify-content:space-between; font-size:12px;">
-          <span class="mono">${esc(r.prefix || 'route')}</span>
-          <span class="mono" style="color:var(--violet-soft);">via ${esc(r.next_hop || 'on-link')}</span>
-        </div>
-      `).join('');
-    } else {
-      hopsEl.innerHTML = '<div class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">Run a Full 360° Scan with Networking / Topology modules to populate hop trace.</div>';
+        `);
+      });
     }
+    if (t.routes && t.routes.length) {
+      blocks.push(`<div style="font-size:11px; font-weight:700; color:var(--text-secondary); margin-top:${blocks.length ? '8px' : '0'};">ROUTING TABLE</div>`);
+      t.routes.slice(0, 10).forEach((r) => {
+        blocks.push(`
+          <div class="skeuo-well" style="padding:9px 12px; display:flex; justify-content:space-between; gap:8px; font-size:12px;">
+            <span class="mono">${esc(r.prefix || 'route')}${r.metric ? ` <span style="color:var(--text-muted);">(${esc(r.metric)})</span>` : ''}</span>
+            <span class="mono" style="color:var(--violet-soft);">via ${esc(r.next_hop || 'on-link')}</span>
+          </div>
+        `);
+      });
+    }
+    hopsEl.innerHTML = blocks.length
+      ? blocks.join('')
+      : '<div class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">Run a Full 360° Scan (or click Run Topology Scan) to populate path hops and routes.</div>';
 
     const neighEl = $('topo-neighbors-list');
     if (t.neighbors && t.neighbors.length) {
       neighEl.innerHTML = t.neighbors.map((n) => `
         <div class="skeuo-well" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; font-size:12px; gap:8px;">
           <span class="mono" style="color:#FFFFFF;">${esc(n.ip)}</span>
-          <span class="mono" style="color:var(--text-secondary);">${esc(n.mac)}</span>
+          <span class="mono" style="color:var(--text-secondary);">${esc(n.mac)}${n.state ? ` · ${esc(n.state)}` : ''}</span>
           <span class="status-pill ${n.role.includes('gateway') || n.role.includes('Gateway') ? 'pill-violet' : 'pill-info'}">${esc(n.role)}</span>
         </div>
       `).join('');
@@ -687,7 +825,7 @@
           <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:10px;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <span class="mono" style="font-size:13px; font-weight:700; color:#FFFFFF;">${esc(s.target)}</span>
-              <span class="status-pill ${badgeCls}">${esc(badgeText)}</span>
+              <span class="status-pill watch-card-badge ${badgeCls}">${esc(badgeText)}</span>
             </div>
             <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; font-size:11px;">
               <div><div style="color:var(--text-muted);">Sent</div><div class="mono">${esc(s.sent)}</div></div>
@@ -702,6 +840,9 @@
         `;
       }).join('');
     }
+    if (Array.isArray(data.events) && data.events.length) {
+      state.watchTransitions = data.events.slice().reverse();
+    }
     if (data.event) {
       const ts = new Date().toTimeString().slice(0, 8);
       state.watchEvents.unshift({ ts, ...data.event });
@@ -714,14 +855,16 @@
     const box = $('watch-log');
     if (!box) return;
     const rows = state.watchEvents.filter((e) => state.watchFilter === 'all' || e.level !== 'pass');
-    if (!rows.length) {
-      box.innerHTML = '<div style="color:var(--text-secondary);">No matching watch events yet.</div>';
-      return;
-    }
-    box.innerHTML = rows.slice(0, 100).map((r) => {
+    const transitions = (state.watchTransitions || []).map((line) => {
+      const isDrop = line.includes('DROP');
+      return `<div style="color:${isDrop ? 'var(--fail-color)' : 'var(--pass-color)'}; font-weight:600;">${esc(line)}</div>`;
+    });
+    const sampleRows = rows.slice(0, 100).map((r) => {
       const clr = r.level === 'fail' ? 'var(--fail-color)' : r.level === 'warn' ? 'var(--warn-color)' : 'var(--violet-soft)';
       return `<div><span style="color:${clr};">[${esc(r.ts)}]</span> ${esc(r.text)}</div>`;
-    }).join('');
+    });
+    const all = [...transitions, ...sampleRows];
+    box.innerHTML = all.length ? all.join('') : '<div style="color:var(--text-secondary);">No matching watch events yet.</div>';
   }
 
   // ---------------------------------------------------------------------------
@@ -748,6 +891,15 @@
     renderSide($('cmp-left-box'), res.left);
     renderSide($('cmp-right-box'), res.right);
     $('cmp-message').textContent = res.message || '';
+    const warnEl = $('cmp-anon-warn');
+    if (warnEl) {
+      if (res.anonymized_warning && res.note) {
+        warnEl.textContent = res.note;
+        warnEl.style.display = 'block';
+      } else {
+        warnEl.style.display = 'none';
+      }
+    }
 
     const wrap = $('cmp-table-wrap');
     if (!res.differences || !res.differences.length) {
@@ -840,9 +992,12 @@
       msg.textContent = text;
     } else {
       msg.style.cssText = 'background:var(--surface-card); border:1px solid rgba(255,255,255,0.06); padding:10px 12px; border-radius:14px; max-width:92%;';
-      msg.innerHTML = `<div style="font-size:11px; color:var(--violet-soft); font-weight:700; margin-bottom:4px;">${esc(speaker)}</div>` +
+      msg.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">` +
+        `<span style="font-size:11px; color:var(--violet-soft); font-weight:700;">${esc(speaker)}</span>` +
+        `<button type="button" class="btn-skeuo ai-copy-msg-btn" style="padding:2px 8px; font-size:10px;">Copy</button></div>` +
         `<div style="white-space:pre-wrap; line-height:1.45;">${esc(text)}</div>` +
         (extraNote ? `<div class="mono" style="margin-top:6px; font-size:10.5px; color:var(--text-secondary);">${esc(extraNote)}</div>` : '');
+      msg.querySelector('.ai-copy-msg-btn').addEventListener('click', () => copyText(text, 'Answer copied.'));
     }
     log.appendChild(msg);
     log.scrollTop = log.scrollHeight;
@@ -850,12 +1005,14 @@
 
   function renderAiPrompts() {
     const holder = $('ai-chips');
-    const prompts = ['What is wrong?', 'Why is the network slow?', 'Check DNS and firewall status'];
+    const backendSuggestions = (state.app && state.app.ai && state.app.ai.suggestions) || [];
+    const base = backendSuggestions.length ? [...backendSuggestions] : ['What is wrong?', 'Why is the network slow?', 'Check DNS and firewall status'];
     if (state.app && state.app.report) {
       const bad = (state.app.report.results || []).filter((r) => r.status === 'FAIL' || r.status === 'WARN').slice(0, 2);
-      bad.forEach((b) => prompts.unshift(`Explain: ${b.title}`));
+      bad.forEach((b) => base.unshift(`Explain: ${b.title}`));
     }
-    holder.innerHTML = prompts.slice(0, 4).map((q) =>
+    const prompts = Array.from(new Set(base)).slice(0, 5);
+    holder.innerHTML = prompts.map((q) =>
       `<button type="button" class="btn-skeuo ai-chip" data-q="${esc(q)}" style="padding:5px 10px; font-size:11px;">${esc(q)}</button>`
     ).join('');
     holder.querySelectorAll('.ai-chip').forEach((c) => {
@@ -905,6 +1062,7 @@
     $('ai-key-inp').value = '';
     $('ai-key-inp').placeholder = s.has_key ? 'Saved (encrypted). Type to replace.' : 'Paste your own API key';
     $('ai-notice-cb').checked = Boolean(s.ai_notice_ack);
+    if ($('ai-restore-cb')) $('ai-restore-cb').checked = s.ai_restore !== false;
     $('ai-enable-cb').checked = Boolean(s.ai_cloud);
   }
 
@@ -934,45 +1092,90 @@
     $('nmap-run-btn').disabled = false;
     $('nmap-stop-btn').disabled = true;
     $('nmap-bar').style.width = '100%';
+    state.nmapLastOutcome = data || null;
+    state.nmapLastHosts = (data && data.hosts) || [];
+    const con = $('nmap-console');
     if (data.cancelled) {
       $('nmap-status').textContent = `Cancelled after ${data.duration_s} s.`;
       return;
     }
     if (data.error && (!data.hosts || !data.hosts.length)) {
       $('nmap-status').textContent = `Nmap error: ${data.error}`;
+      if (data.command && con) { con.style.display = 'block'; con.textContent = `Command: ${data.command}`; }
       return;
     }
     $('nmap-status').textContent = `${data.summary || 'Complete'} (${data.duration_s} s)`;
-    $('nmap-csv-btn').disabled = !(data.hosts && data.hosts.length);
+    const hasHosts = Boolean(data.hosts && data.hosts.length);
+    $('nmap-csv-btn').disabled = !hasHosts;
+    if ($('nmap-copy-csv-btn')) $('nmap-copy-csv-btn').disabled = !hasHosts;
+
+    const baseConsole = [
+      data.command ? `Command: ${data.command}` : '',
+      data.warnings ? `Warnings: ${data.warnings}` : '',
+      hasHosts ? 'Tip: Click any host or port row above to view full NSE script output.' : '',
+    ].filter(Boolean).join('\n');
+    if (con) {
+      con.style.display = baseConsole ? 'block' : 'none';
+      con.textContent = baseConsole;
+    }
 
     const wrap = $('nmap-results-wrap');
-    if (!data.hosts || !data.hosts.length) {
+    if (!hasHosts) {
       wrap.innerHTML = '<div style="padding:12px; font-size:12px; color:var(--text-secondary);">No live hosts responded.</div>';
       return;
     }
     wrap.innerHTML = `
       <table class="data-table">
-        <thead><tr><th>Host / Port</th><th>State</th><th>Service</th><th>Version / Notes</th></tr></thead>
+        <thead><tr><th>Host / Port</th><th>State</th><th>Service</th><th>Version / Scripts</th></tr></thead>
         <tbody>
-          ${data.hosts.flatMap((h) => {
-            const headRow = `<tr style="background:rgba(139,92,246,0.08);">
+          ${data.hosts.flatMap((h, hIdx) => {
+            const hScripts = (h.scripts || []).length ? ` [${h.scripts.length} script(s)]` : '';
+            const headRow = `<tr class="nmap-row" data-hidx="${hIdx}" style="background:rgba(139,92,246,0.08); cursor:pointer;">
               <td class="mono"><strong>${esc(h.address)}</strong> ${h.hostname ? `(${esc(h.hostname)})` : ''}</td>
               <td><span class="status-pill ${h.vulnerable ? 'pill-fail' : 'pill-pass'}">${esc(h.state)}</span></td>
               <td>${esc(h.vendor || h.mac || '–')}</td>
-              <td>${esc(h.os_guess || '')}</td>
+              <td>${esc(h.os_guess || '')}${esc(hScripts)}</td>
             </tr>`;
-            const portRows = (h.ports || []).map((p) => `
-              <tr>
+            const portRows = (h.ports || []).map((p, pIdx) => {
+              const pScripts = (p.scripts || []).length ? ` · ${(p.scripts || []).length} script(s)` : '';
+              return `<tr class="nmap-row" data-hidx="${hIdx}" data-pidx="${pIdx}" style="cursor:pointer;">
                 <td class="mono" style="padding-left:24px;">${esc(p.number)}/${esc(p.protocol)}</td>
                 <td><span class="status-pill ${p.vulnerable ? 'pill-fail' : 'pill-info'}">${esc(p.state)}</span></td>
                 <td>${esc(p.service || '–')}</td>
-                <td class="mono">${esc(p.version || '')}</td>
-              </tr>`);
+                <td class="mono">${esc(p.version || '')}${esc(pScripts)}</td>
+              </tr>`;
+            });
             return [headRow, ...portRows];
           }).join('')}
         </tbody>
       </table>
     `;
+
+    wrap.querySelectorAll('.nmap-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const h = state.nmapLastHosts[Number(row.dataset.hidx)];
+        if (!h || !con) return;
+        const lines = [];
+        if (data.command) lines.push(`Command: ${data.command}`);
+        if (data.warnings) lines.push(`Warnings: ${data.warnings}`);
+        lines.push('');
+        if (row.dataset.pidx !== undefined) {
+          const p = (h.ports || [])[Number(row.dataset.pidx)];
+          if (p) {
+            lines.push(`Port ${p.number}/${p.protocol} on ${h.address}: ${p.state} (${p.service || 'unknown'} ${p.version || ''})`);
+            (p.scripts || []).forEach((s) => lines.push(`[${s.id}]\n${s.output}`));
+            if (!(p.scripts || []).length) lines.push('(No NSE script output on this port.)');
+          }
+        } else {
+          lines.push(`Host ${h.address}${h.hostname ? ` (${h.hostname})` : ''} — ${h.state}`);
+          if (h.os_guess) lines.push(`OS guess: ${h.os_guess}`);
+          (h.scripts || []).forEach((s) => lines.push(`[${s.id}]\n${s.output}`));
+          if (!(h.scripts || []).length) lines.push('(Click a port row or run Host/Vuln scan for host scripts.)');
+        }
+        con.style.display = 'block';
+        con.textContent = lines.join('\n');
+      });
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1009,6 +1212,7 @@
       return;
     }
     sel.innerHTML = res.interfaces.map((i) => `<option value="${esc(i.device)}">${esc(i.label)}</option>`).join('');
+    if (res.recommended_device) sel.value = res.recommended_device;
   }
 
   function renderWsDone(data) {
@@ -1029,16 +1233,26 @@
     $('ws-save-btn').disabled = !hasFile;
     $('ws-del-btn').disabled = !hasFile;
 
-    $('ws-insights').innerHTML = (data.insights || []).map((r) => `
+    const holder = $('ws-insights');
+    holder.innerHTML = (data.insights || []).map((r) => `
       <div class="skeuo-well" style="padding:10px 12px;">
-        <div style="display:flex; align-items:center; gap:8px;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <span class="status-pill ${statusClass(r.status)}">${esc(r.status)}</span>
           <strong style="font-size:12.5px; color:#FFFFFF;">${esc(r.title)}</strong>
         </div>
         <div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">${esc(r.summary)}</div>
         ${(r.details || []).map((d) => `<div class="mono" style="font-size:11px; color:var(--text-muted); margin-top:3px;">• ${esc(d)}</div>`).join('')}
+        ${r.recommendation ? `<div style="font-size:11.5px; color:var(--text-primary); margin-top:6px;"><strong style="color:var(--violet-soft);">Next:</strong> ${esc(r.recommendation)}</div>` : ''}
+        ${r.fix_command ? `
+          <div class="cmd-box mono" style="margin-top:8px; padding:6px 10px; background:rgba(0,0,0,0.28); border-radius:8px;">
+            <span>Wireshark filter: ${esc(r.fix_command)}</span>
+            <button type="button" class="btn-skeuo ws-copy-filter-btn" data-filter="${esc(r.fix_command)}" style="padding:4px 9px; font-size:10.5px;">Copy Filter</button>
+          </div>` : ''}
       </div>
     `).join('');
+    holder.querySelectorAll('.ws-copy-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => copyText(btn.dataset.filter, 'Wireshark display filter copied.'));
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1046,6 +1260,8 @@
   // ---------------------------------------------------------------------------
   function hydrateConnectors(conn) {
     if (!conn) return;
+    if (state.app) state.app.connectors = conn;
+    const hasReport = Boolean(state.app && state.app.report);
     $('conn-abuse-inp').placeholder = conn.has_abuseipdb ? 'Saved (encrypted). Type to replace.' : 'Paste your AbuseIPDB API key';
     $('conn-vt-inp').placeholder = conn.has_virustotal ? 'Saved (encrypted). Type to replace.' : 'Paste your VirusTotal API key';
     $('conn-wh-inp').placeholder = conn.has_webhook ? `Saved (${conn.webhook_kind || 'webhook'}). Type to replace.` : 'hooks.slack.com/services/... (HTTPS)';
@@ -1056,6 +1272,12 @@
     $('conn-sync-auto').checked = Boolean(conn.sync_auto);
     $('conn-sync-anon').checked = Boolean(conn.sync_anonymize);
     $('conn-supa-sql').textContent = conn.supabase_sql || '';
+    const hasSync = Boolean(conn.supabase_url && conn.has_supabase_key);
+    if ($('conn-threats-check')) $('conn-threats-check').disabled = !(conn.has_abuseipdb || conn.has_virustotal);
+    if ($('conn-alert-test')) $('conn-alert-test').disabled = !conn.has_webhook;
+    if ($('conn-alert-send')) $('conn-alert-send').disabled = !(conn.has_webhook && hasReport);
+    if ($('conn-sync-test')) $('conn-sync-test').disabled = !hasSync;
+    if ($('conn-sync-send')) $('conn-sync-send').disabled = !(hasSync && hasReport);
   }
 
   // ---------------------------------------------------------------------------
@@ -1096,7 +1318,7 @@
         const c = d.counts || {};
         updateScanRing(
           pct, 'running', `Checking ${d.label || '…'}`,
-          c.PASS || 0, c.WARN || 0, c.FAIL || 0, d.done || 0, d.total || 0, d.elapsed_s || 0
+          c.PASS || 0, c.WARN || 0, c.FAIL || 0, d.done || 0, d.total || 0, d.elapsed_s || 0, c.SKIP || 0
         );
         if (d.result) {
           state.streamedResults.push(d.result);
@@ -1107,21 +1329,26 @@
       }
       case 'scan_done': {
         state.scanning = false;
+        stopScanClock();
         $('run-scan-btn').disabled = false;
         $('topbar-scan-btn').disabled = false;
+        if ($('topo-run-scan-btn')) $('topo-run-scan-btn').disabled = false;
+        if ($('dash-run-scan-btn')) $('dash-run-scan-btn').disabled = false;
         $('cancel-scan-btn').disabled = true;
         if (state.app) state.app.report = d.report;
         applySnapshot(d.snapshot);
         const c = d.report.counts || {};
         const total = (d.report.results || []).length;
         const head = `${d.report.cancelled ? 'Cancelled (partial)' : 'Scan complete'} — ${c.PASS || 0} pass, ${c.WARN || 0} warn, ${c.FAIL || 0} fail`;
-        updateScanRing(100, d.report.cancelled ? 'partial' : 'done', head, c.PASS || 0, c.WARN || 0, c.FAIL || 0, total, total, d.report.duration_s || 0);
+        updateScanRing(100, d.report.cancelled ? 'partial' : 'done', head, c.PASS || 0, c.WARN || 0, c.FAIL || 0, total, total, d.report.duration_s || 0, c.SKIP || 0);
         state.expandedCards.clear();
         (d.report.results || []).forEach((r) => { if (r.status === 'FAIL') state.expandedCards.add(r.check_id); });
         renderRootBanner(d.report);
+        renderScanTopoSummary(d.report);
         renderFindings();
         renderDashboardReport(d.report);
         renderAiPrompts();
+        if (state.app && state.app.connectors) hydrateConnectors(state.app.connectors);
         if (state.currentView === 'export') refreshExportPreview();
         if (state.currentView === 'topology' && d.report.topology) refreshTopology(false);
         showToast('Diagnostic scan complete.');
@@ -1129,14 +1356,29 @@
       }
       case 'scan_error':
         state.scanning = false;
+        stopScanClock();
         $('run-scan-btn').disabled = false;
         $('topbar-scan-btn').disabled = false;
+        if ($('topo-run-scan-btn')) $('topo-run-scan-btn').disabled = false;
+        if ($('dash-run-scan-btn')) $('dash-run-scan-btn').disabled = false;
         $('cancel-scan-btn').disabled = true;
-        updateScanRing(0, 'error', `Scan failed: ${d.error || 'error'}`, 0, 0, 0, 0, 0, 0);
+        updateScanRing(0, 'error', `Scan failed: ${d.error || 'error'}`, 0, 0, 0, 0, 0, 0, 0);
         showToast(d.error || 'Scan failed.');
         break;
       case 'watch_sample':
         renderWatchSample(d);
+        break;
+      case 'watch_stopped':
+        state.watchRunning = false;
+        $('watch-toggle-btn').textContent = 'Start Watch';
+        $('watch-targets-input').disabled = false;
+        $('watch-interval-select').disabled = false;
+        document.querySelectorAll('.watch-card-badge').forEach((b) => {
+          b.textContent = 'STOPPED';
+          b.className = 'status-pill watch-card-badge pill-info';
+        });
+        $('watch-verdict').textContent = 'Watch stopped. Showing last collected telemetry.';
+        $('watch-verdict').style.color = 'var(--text-secondary)';
         break;
       case 'ai_answer':
         $('ai-send-btn').disabled = false;
@@ -1154,6 +1396,10 @@
         $('ws-bar').style.width = `${Math.min(100, Math.round((d.elapsed_s / Math.max(1, d.duration_s)) * 100))}%`;
         $('ws-status').textContent = `Capturing packets… ${d.elapsed_s}s / ${d.duration_s}s`;
         break;
+      case 'ws_analysing':
+        $('ws-bar').style.width = '100%';
+        $('ws-status').textContent = 'Decoding and analysing captured packets…';
+        break;
       case 'ws_done':
         renderWsDone(d);
         break;
@@ -1166,17 +1412,25 @@
         }
         break;
       }
-      case 'connector_peers_done':
+      case 'connector_peers_done': {
         $('conn-threats-check').disabled = false;
         $('conn-threats-cancel').disabled = true;
         $('conn-threats-status').textContent = d.message || '';
-        $('conn-threats-results').innerHTML = (d.results || []).map((r) => `
-          <div class="skeuo-well" style="padding:10px 12px;">
-            <span class="status-pill ${statusClass(r.status)}" style="margin-right:8px;">${esc(r.status)}</span>
-            <strong class="mono">${esc(r.title)}</strong> — <span style="color:var(--text-secondary);">${esc(r.summary)}</span>
+        const box = $('conn-threats-results');
+        box.innerHTML = (d.results || []).map((r) => `
+          <div class="skeuo-well" style="padding:10px 12px; display:flex; flex-direction:column; gap:4px;">
+            <div>
+              <span class="status-pill ${statusClass(r.status)}" style="margin-right:8px;">${esc(r.status)}</span>
+              <strong class="mono">${esc(r.title)}</strong> — <span style="color:var(--text-secondary);">${esc(r.summary)}</span>
+            </div>
+            ${(r.details || []).map((line) => `<div class="mono" style="font-size:11px; color:var(--text-muted);">• ${esc(line)}</div>`).join('')}
+            ${r.recommendation ? `<div style="font-size:11.5px; color:var(--text-primary);"><strong style="color:var(--violet-soft);">Next:</strong> ${esc(r.recommendation)}</div>` : ''}
+            ${r.fix_command ? `<div class="cmd-box mono" style="padding:5px 8px; margin-top:4px;"><span>${esc(r.fix_command)}</span><button type="button" class="btn-skeuo threat-copy-btn" data-cmd="${esc(r.fix_command)}" style="padding:3px 8px; font-size:10px;">Copy Command</button></div>` : ''}
           </div>
         `).join('');
+        box.querySelectorAll('.threat-copy-btn').forEach((b) => b.addEventListener('click', () => copyText(b.dataset.cmd, 'Command copied.')));
         break;
+      }
       case 'update_status': {
         const st = $('footer-update-state');
         if (d.update) {
@@ -1192,7 +1446,7 @@
         } else {
           st.textContent = 'Up to date';
           st.style.color = 'var(--pass-color)';
-          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.0'} is up to date.`);
+          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.1'} is up to date.`);
         }
         break;
       }
@@ -1202,6 +1456,8 @@
         $('verify-verdict-text').textContent = d.status || 'Hashing…';
         break;
       case 'verify_done':
+        if ($('sha-check-btn')) $('sha-check-btn').disabled = false;
+        if ($('verify-choose-btn')) $('verify-choose-btn').disabled = false;
         $('verify-msg').style.display = 'flex';
         if (!d.ok) {
           $('sha-badge').className = 'status-pill pill-fail mono';
@@ -1243,6 +1499,13 @@
       navigateTo('scan');
       startFullScan();
     });
+
+    if ($('dash-run-scan-btn')) {
+      $('dash-run-scan-btn').addEventListener('click', () => {
+        navigateTo('scan');
+        startFullScan();
+      });
+    }
 
     $('topbar-refresh-btn').addEventListener('click', async () => {
       const a = api();
@@ -1296,11 +1559,40 @@
       $('targets-arrow').textContent = open ? '▾' : '▸';
     });
 
-    $('run-scan-btn').addEventListener('click', startFullScan);
+    $('run-scan-btn').addEventListener('click', () => startFullScan());
     $('cancel-scan-btn').addEventListener('click', async () => {
       if (api()) await api().cancel_scan();
       $('cancel-scan-btn').disabled = true;
       showToast('Cancelling scan…');
+    });
+
+    if ($('scan-collapse-groups-btn')) {
+      $('scan-collapse-groups-btn').addEventListener('click', () => {
+        const layers = new Set();
+        document.querySelectorAll('.layer-toggle-btn').forEach((b) => layers.add(b.dataset.layer));
+        const allCollapsed = layers.size > 0 && Array.from(layers).every((l) => state.collapsedGroups.has(l));
+        if (allCollapsed) state.collapsedGroups.clear();
+        else layers.forEach((l) => state.collapsedGroups.add(l));
+        renderFindings();
+      });
+    }
+
+    if ($('scan-export-anon-cb')) {
+      $('scan-export-anon-cb').addEventListener('change', (e) => {
+        $('export-anon-cb').checked = e.target.checked;
+        refreshExportPreview();
+      });
+    }
+
+    document.querySelectorAll('.scan-qexport-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const a = api();
+        if (!a) return;
+        const anon = $('scan-export-anon-cb') ? $('scan-export-anon-cb').checked : $('export-anon-cb').checked;
+        const res = await a.save_export(btn.dataset.quickExport, anon, null);
+        if (res.ok) showToast(`Exported ${res.format.toUpperCase()}: ${res.path}`);
+        else if (!res.cancelled) showToast(res.error || 'Export failed.');
+      });
     });
 
     document.querySelectorAll('.scan-filter-btn').forEach((btn) => {
@@ -1316,11 +1608,21 @@
     // Topology
     $('topo-anon-cb').addEventListener('change', () => refreshTopology(false));
     $('topo-refresh-btn').addEventListener('click', () => refreshTopology(true));
+    if ($('topo-run-scan-btn')) {
+      $('topo-run-scan-btn').addEventListener('click', () => {
+        const topoPreset = state.app && (state.app.presets || []).find((p) => p.key === 'topology');
+        startFullScan(topoPreset ? topoPreset.modules : null);
+        showToast('Running Topology & Path diagnostic checks…');
+      });
+    }
     $('topo-copy-btn').addEventListener('click', async () => {
       const a = api();
       if (!a) return;
-      const res = await a.get_topology(true, false);
-      if (res.ok && res.topology) await copyText(res.topology.text, 'Anonymized topology summary copied.');
+      const anon = $('topo-anon-cb').checked;
+      const res = await a.get_topology(anon, false);
+      if (res.ok && res.topology) {
+        await copyText(res.topology.text, anon ? 'Anonymized topology summary copied.' : 'Topology summary copied.');
+      }
     });
 
     // Watch
@@ -1329,8 +1631,6 @@
       if (!a) return;
       if (state.watchRunning) {
         await a.stop_watch();
-        state.watchRunning = false;
-        $('watch-toggle-btn').textContent = 'Start Watch';
       } else {
         const res = await a.start_watch({
           targets: $('watch-targets-input').value,
@@ -1338,7 +1638,10 @@
         });
         if (res.ok) {
           state.watchRunning = true;
+          state.watchTransitions = [];
           $('watch-toggle-btn').textContent = 'Stop Watch';
+          $('watch-targets-input').disabled = true;
+          $('watch-interval-select').disabled = true;
           if (res.targets) $('watch-targets-input').value = res.targets.join(', ');
         } else {
           showToast(res.error || 'Invalid watch target.');
@@ -1347,8 +1650,15 @@
     });
     $('watch-clear-btn').addEventListener('click', () => {
       state.watchEvents = [];
+      state.watchTransitions = [];
       renderWatchLog();
     });
+    if ($('watch-copy-log-btn')) {
+      $('watch-copy-log-btn').addEventListener('click', () => {
+        const lines = [...(state.watchTransitions || []), ...state.watchEvents.map((e) => `[${e.ts}] ${e.text}`)];
+        copyText(lines.join('\n') || 'No watch events recorded.', 'Watch log copied.');
+      });
+    }
     document.querySelectorAll('.watch-filter-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.watchFilter = btn.dataset.wfilter;
@@ -1360,6 +1670,9 @@
     });
 
     // Compare
+    if ($('cmp-run-btn')) {
+      $('cmp-run-btn').addEventListener('click', async () => api() && renderCompareResult(await api().compare_compute()));
+    }
     $('cmp-left-curr').addEventListener('click', async () => api() && renderCompareResult(await api().compare_use_current('left')));
     $('cmp-right-curr').addEventListener('click', async () => api() && renderCompareResult(await api().compare_use_current('right')));
     $('cmp-left-open').addEventListener('click', async () => api() && renderCompareResult(await api().compare_load_file('left', null)));
@@ -1374,7 +1687,20 @@
       $('ai-mode-cloud').className = 'btn-skeuo';
       renderNavigation();
     });
-    $('ai-mode-cloud').addEventListener('click', () => {
+    $('ai-mode-cloud').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      const chk = await a.ai_check_cloud();
+      if (!chk.ok) {
+        showToast(chk.error || 'Configure Cloud AI settings first.');
+        $('ai-settings-msg').textContent = chk.error || 'Cloud AI needs configuration.';
+        $('ai-settings-msg').style.color = 'var(--warn-color)';
+        showAiTab('settings');
+        return;
+      }
+      if (!window.confirm('Send masked diagnostic questions (without IPs, hostnames, or credentials) to your configured Cloud AI provider?')) {
+        return;
+      }
       state.aiMode = 'cloud';
       $('ai-mode-cloud').className = 'btn-violet';
       $('ai-mode-offline').className = 'btn-skeuo';
@@ -1415,6 +1741,7 @@
         ai_endpoint: $('ai-endpoint-inp').value,
         ai_key: $('ai-key-inp').value,
         ai_notice_ack: $('ai-notice-cb').checked,
+        ai_restore: $('ai-restore-cb') ? $('ai-restore-cb').checked : true,
         ai_cloud: $('ai-enable-cb').checked,
       });
       $('ai-settings-msg').textContent = res.ok ? res.message : res.error;
@@ -1446,11 +1773,16 @@
     $('nmap-run-btn').addEventListener('click', async () => {
       const a = api();
       if (!a) return;
-      const res = await a.nmap_start({
+      const payload = {
         target: $('nmap-target-inp').value,
         profile: $('nmap-profile-sel').value,
         authorized: $('nmap-auth-cb').checked,
-      });
+      };
+      let res = await a.nmap_start(payload);
+      if (!res.ok && res.needs_confirm) {
+        if (!window.confirm(res.warning || 'Proceed with this Nmap scan?')) return;
+        res = await a.nmap_start({ ...payload, confirmed: true });
+      }
       if (!res.ok) return showToast(res.error || 'Could not start Nmap.');
       $('nmap-run-btn').disabled = true;
       $('nmap-stop-btn').disabled = false;
@@ -1458,6 +1790,14 @@
       $('nmap-status').textContent = `Running ${res.profile}…`;
     });
     $('nmap-stop-btn').addEventListener('click', async () => api() && api().nmap_stop());
+    if ($('nmap-copy-csv-btn')) {
+      $('nmap-copy-csv-btn').addEventListener('click', async () => {
+        if (!api()) return;
+        const res = await api().nmap_copy_csv($('nmap-anon-cb').checked);
+        if (res.ok) copyText(res.csv, 'Nmap CSV copied.');
+        else showToast(res.error || 'Run an Nmap scan first.');
+      });
+    }
     $('nmap-csv-btn').addEventListener('click', async () => {
       if (!api()) return;
       const res = await api().nmap_export_csv($('nmap-anon-cb').checked, null);
@@ -1535,14 +1875,26 @@
       if (res.ok) hydrateConnectors(res.connectors);
     });
     $('conn-threats-check').addEventListener('click', async () => {
-      if (!api()) return;
-      const res = await api().connector_check_peers();
+      const a = api();
+      if (!a) return;
+      const prev = await a.connector_preview_peers();
+      if (!prev.ok) { $('conn-threats-status').textContent = prev.error; return; }
+      if (prev.count === 0) {
+        $('conn-threats-status').textContent = 'No active external public IPs found on this PC right now.';
+        return;
+      }
+      const msg = `Send ${prev.count} active public IP address(es) from this PC to ${(prev.services || []).join(' and ')} for reputation lookup?`;
+      if (!window.confirm(msg)) return;
+      const res = await a.connector_check_peers();
       if (!res.ok) { $('conn-threats-status').textContent = res.error; return; }
       $('conn-threats-check').disabled = true;
       $('conn-threats-cancel').disabled = false;
-      $('conn-threats-status').textContent = 'Collecting connections…';
+      $('conn-threats-status').textContent = 'Checking active connections…';
     });
     $('conn-threats-cancel').addEventListener('click', async () => api() && api().connector_cancel_peers());
+    if ($('conn-copy-sql-btn')) {
+      $('conn-copy-sql-btn').addEventListener('click', () => copyText($('conn-supa-sql').textContent, 'Supabase setup SQL copied.'));
+    }
 
     $('conn-alert-save').addEventListener('click', async () => {
       if (!api()) return;
@@ -1595,7 +1947,10 @@
     });
 
     // Export & Verifier
-    $('export-anon-cb').addEventListener('change', refreshExportPreview);
+    $('export-anon-cb').addEventListener('change', () => {
+      if ($('scan-export-anon-cb')) $('scan-export-anon-cb').checked = $('export-anon-cb').checked;
+      refreshExportPreview();
+    });
     document.querySelectorAll('.export-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const a = api();
@@ -1614,6 +1969,9 @@
     $('export-copy-btn').addEventListener('click', () => copyText($('export-preview').textContent, 'Report text copied.'));
     $('export-open-btn').addEventListener('click', () => api() && api().open_last_export());
 
+    if ($('verify-howto-copy')) {
+      $('verify-howto-copy').addEventListener('click', () => copyText($('verify-howto-cmd').textContent, 'SHA-256 verification command copied.'));
+    }
     $('verify-choose-btn').addEventListener('click', async () => {
       const a = api();
       if (!a) return;
@@ -1626,8 +1984,14 @@
     $('sha-check-btn').addEventListener('click', async () => {
       const a = api();
       if (!a) return;
+      $('sha-check-btn').disabled = true;
+      $('verify-choose-btn').disabled = true;
       const res = await a.verify_download(state.verifyFilePath, $('sha-exp').value);
-      if (!res.ok) showToast(res.error || 'Choose a file first.');
+      if (!res.ok) {
+        $('sha-check-btn').disabled = false;
+        $('verify-choose-btn').disabled = false;
+        showToast(res.error || 'Choose a file first.');
+      }
     });
   }
 
@@ -1643,12 +2007,16 @@
     $('topbar-version').textContent = `v${init.version}`;
     $('footer-version').textContent = `v${init.version}`;
     $('startup-update-cb').checked = Boolean(init.update_check);
+    if ($('verify-howto-cmd') && init.verify_how_to) {
+      $('verify-howto-cmd').textContent = init.verify_how_to;
+    }
 
     applySnapshot(init.snapshot);
     renderProfilePills();
     renderModulesGrid();
     refreshPlanCounters();
     renderDashboardReport(init.report);
+    renderScanTopoSummary(init.report);
     hydrateAiSettings(init.ai);
     hydrateConnectors(init.connectors);
     renderAiPrompts();
