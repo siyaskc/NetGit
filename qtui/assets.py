@@ -7,7 +7,7 @@ from PIL import Image
 from PySide6.QtGui import QIcon, QImage, QPixmap
 
 from core.logo import draw_logo
-from ui.icons import draw_icon
+from .icons_draw import draw_icon
 
 
 def to_pixmap(image: Image.Image, size: int | None = None) -> QPixmap:

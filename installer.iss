@@ -2,7 +2,7 @@
 ; Build with:  python build.py --installer
 
 #ifndef AppVersion
-  #define AppVersion "4.1.0"
+  #define AppVersion "5.0.0"
 #endif
 #define AppName "NetGit"
 #define AppExe "netgit.exe"
@@ -55,12 +55,16 @@ LicenseLabel3=Please read the following License Agreement and Privacy Policy. Yo
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+; the one-folder build: netgit.exe plus Qt's shared libraries (LGPL: the libraries stay separate, replaceable files)
+Source: "dist\netgit\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "LICENSE_AND_PRIVACY.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; Comment: "Network Diagnostic & AI Troubleshooting Advisor"
 Name: "{group}\License and Privacy Policy"; Filename: "{app}\LICENSE_AND_PRIVACY.txt"
+Name: "{group}\Third-party notices (Qt, LGPLv3)"; Filename: "{app}\THIRD_PARTY_NOTICES.txt"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 

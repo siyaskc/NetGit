@@ -12,9 +12,11 @@ ROOT = Path(__file__).resolve().parent.parent
 class Packaging(unittest.TestCase):
     def test_pyinstaller_flags(self):
         args = build.pyinstaller_args()
-        for flag in ("--onefile", "--noconsole", "--uac-admin", "--icon", "--collect-all"):
+        for flag in ("--onefile", "--noconsole", "--uac-admin", "--icon"):
             self.assertIn(flag, args)
-        self.assertEqual(build.SETUP.name, "NetGit-Setup-v4.1.0.exe")
+        self.assertNotIn("--collect-all", args)                     # no Tk / CustomTkinter data any more
+        self.assertIn("--onedir", build.pyinstaller_args(onedir=True))   # the installed app is a folder (LGPL)
+        self.assertEqual(build.SETUP.name, f"NetGit-Setup-v{__version__}.exe")
         self.assertEqual(build.LINUX_NAME, "netgit-linux-x86_64")
 
     def test_installer_script(self):
@@ -40,7 +42,7 @@ class Packaging(unittest.TestCase):
         self.assertIn(f"AppMutex={instance.MUTEX_NAME}", script)         # the name the app really creates
         for line in ("CloseApplications=yes", "RestartApplications=no", "CloseApplicationsFilter={#AppExe}"):
             self.assertIn(line, script)
-        self.assertIn("instance.announce()", (ROOT / "app.py").read_text(encoding="utf-8"))
+        self.assertIn("instance.announce()", (ROOT / "qtui" / "app.py").read_text(encoding="utf-8"))
 
     def test_mutex_is_a_harmless_no_op_off_windows(self):
         from unittest import mock
@@ -55,11 +57,12 @@ class Packaging(unittest.TestCase):
             self.assertNotIn(flag, args)
         self.assertIn("--onefile", args)
         hidden = {args[i + 1] for i, a in enumerate(args) if a == "--hidden-import"}
-        self.assertIn("PIL._tkinter_finder", hidden)
+        self.assertNotIn("PIL._tkinter_finder", hidden)
+        self.assertIn("qtui.scan_page", hidden)
         self.assertIn("--uac-admin", build.pyinstaller_args("windows"))
 
     def test_version_is_consistent_everywhere(self):
-        self.assertEqual(__version__, "4.1.0")
+        self.assertEqual(__version__, "5.0.0")
         self.assertEqual(build.SETUP.name, f"NetGit-Setup-v{__version__}.exe")
         for name in ("README.md", "RELEASE_NOTES.md", "installer.iss"):
             self.assertIn(__version__, (ROOT / name).read_text(encoding="utf-8"), name)
@@ -99,3 +102,22 @@ class Packaging(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Licensing(unittest.TestCase):
+    def test_lgpl_material_ships(self):
+        for name in ("licenses/LGPL-3.0.txt", "licenses/GPL-3.0.txt", "THIRD_PARTY_NOTICES.txt"):
+            self.assertTrue((ROOT / name).is_file(), name)
+        notices = (ROOT / "THIRD_PARTY_NOTICES.txt").read_text(encoding="ascii")
+        self.assertIn("LGPL", notices)
+        args = build.pyinstaller_args()
+        self.assertTrue(any("THIRD_PARTY_NOTICES.txt" in a for a in args))
+        script = (ROOT / "installer.iss").read_text(encoding="utf-8")
+        self.assertIn("dist\\netgit\\*", script)
+        self.assertIn("THIRD_PARTY_NOTICES.txt", script)
+
+    def test_only_free_qt_is_required(self):
+        reqs = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+        self.assertIn("pyside6-essentials", reqs)
+        self.assertNotIn("customtkinter", reqs)
+        self.assertNotIn("pyqt", reqs)

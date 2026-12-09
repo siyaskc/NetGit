@@ -20,31 +20,38 @@ def self_test(timeout: float = 150) -> int:
     """
     try:
         from core.profiles import BY_KEY
-        from ui.main_window import NetGitApp
-        app = NetGitApp(automation=False)      # a test run must never post alerts
+        from qtui.app import create_application
+        app = create_application()
+        from qtui.main_window import NetGitWindow
         errors: list = []
-        app.report_callback_exception = lambda *exc: errors.append(exc)
-        app.show("scan")
+        sys.excepthook = lambda *exc: errors.append(exc)           # Qt reports slot errors through the hook
+        window = NetGitWindow(automation=False)                     # a test run must never post alerts
+        window.show()
+        window.show_page("scan")
         # every module except the LAN sweep: a build machine's network must not be scanned
-        app.views["scan"].card.select(key for key in BY_KEY if key != "sweep")
-        app.start_scan()
+        window.pages["scan"].card.select(key for key in BY_KEY if key != "sweep")
+        window.start_scan()
         end = time.monotonic() + timeout
-        while (app.report is None or app.views["scan"].list.pending) and not errors and time.monotonic() < end:
-            app.update()
+        while (window.report is None or window.pages["scan"].ring.animating) and not errors \
+                and time.monotonic() < end:
+            app.processEvents()
             time.sleep(0.02)
-        report = app.report
+        report = window.report
         if report is not None:
-            for name in ("dashboard", "watch", "compare", "nmap", "wireshark", "connectors", "export"):
-                app.show(name)
-                app.update()
-        exported = report is None or _can_export(report, app.analysis)
-        app.close()
+            for name in ("dashboard", "watch", "compare", "assistant", "nmap", "wireshark", "connectors", "export"):
+                window.show_page(name)
+                app.processEvents()
+        exported = report is None or _can_export(report, window.analysis)
+        window.close()
     except Exception:  # a windowed build must never block on an error dialog here
         if os.environ.get("NETGIT_DEBUG"):       # opt-in: show why, on stderr only (no file is written)
             import traceback
             traceback.print_exc()
         return STARTUP_FAILED
     if errors:
+        if os.environ.get("NETGIT_DEBUG"):
+            import traceback
+            traceback.print_exception(*errors[0])
         return UI_ERROR
     if report is None:
         return TIMED_OUT
@@ -75,14 +82,11 @@ def main() -> int:
         print(osinfo.unsupported_message(), file=sys.stderr)
         return 1
     try:
-        from ui.main_window import NetGitApp
+        from qtui.app import main as run
     except ImportError as exc:
         print(f"Missing dependency ({exc}). Run: pip install -r requirements.txt", file=sys.stderr)
         return 1
-    from core import instance
-    instance.announce()          # lets the installer ask to close this window during an upgrade
-    NetGitApp().mainloop()
-    return 0
+    return run()
 
 
 if __name__ == "__main__":
