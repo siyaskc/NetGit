@@ -31,9 +31,6 @@ jobs:
         run: pip install -r requirements.txt
       - name: Unit tests
         run: python -m unittest -v
-      - name: UI test (simulated network)
-        run: python -m tests.ui_smoke
-        timeout-minutes: 5
       - name: Ensure Inno Setup is installed
         shell: pwsh
         run: |
@@ -96,15 +93,12 @@ jobs:
           python-version: "3.11"
           architecture: x64
           cache: pip
-      - name: System packages (virtual display, Tk, network tools used by the checks)
-        run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk iproute2 iputils-ping
+      - name: System packages (virtual display, Qt platform libraries, network tools used by the checks)
+        run: sudo apt-get update && sudo apt-get install -y xvfb iproute2 iputils-ping libegl1 libgl1 libxkbcommon-x11-0 libxkbcommon0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libfontconfig1 libdbus-1-3
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Unit tests
         run: python -m unittest -v
-      - name: UI test (simulated network)
-        run: xvfb-run -a python -m tests.ui_smoke
-        timeout-minutes: 5
       - name: Build netgit-linux-x86_64
         run: python build.py --linux
       - name: Verify the packaged binary starts, scans and exports

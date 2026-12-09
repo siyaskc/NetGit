@@ -1,9 +1,25 @@
-## NetGit 4.1.0
+## NetGit 5.0.0
 
 **Windows and Linux, read-only, offline-first.** NetGit never changes system settings and sends nothing
 anywhere unless you opt in.
 
 ### What's new
+
+- **New Qt interface (PySide6, LGPLv3).** NetGit moved from CustomTkinter to Qt 6. The window is opaque and drawn by
+  Qt's native compositor, and minimizing, restoring or maximizing is handled in one batched repaint, so the black
+  blocks and piece-by-piece redraws are gone. The diagnostic engine, Nmap/TShark/API connectors, AI Assistant and
+  default export anonymization are unchanged.
+- **White 3D glass look.** Soft elevation shadows, bright top/left highlights and a cool-mist background; the summary
+  rail on the right collapses on narrow windows.
+- **AI Assistant bot.** A small 3D-style bot with gentle idle motion; it stops with `NETGIT_NO_EFFECTS=1`.
+- **Scan progress ring.** Percentage, active layer, elapsed time, completed/total checks, live PASS / WARN / FAIL
+  counters and Cancel.
+- **Licensing.** Qt is used as shared libraries under the LGPLv3; the installer ships them as separate files plus
+  `THIRD_PARTY_NOTICES.txt` and the licence texts. No paid Qt is used.
+- **Installer.** The installed app is now a folder (faster start, replaceable Qt libraries). The portable
+  `netgit.exe` stays a single file.
+
+### Also in 4.1.0
 
 - **Linux support.** A native `netgit-linux-x86_64` binary with Linux-specific checks (`ip`, `/sys`, `/proc`,
   `systemctl`) and platform-aware diagnosis rules. Config lives in `~/.config/NetGit` (0700/0600).
@@ -31,7 +47,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v4.1.0.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.0.0.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

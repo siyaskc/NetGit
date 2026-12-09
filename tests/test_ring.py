@@ -1,29 +1,27 @@
-"""The progress ring's images, the dashboard metrics and the theme tokens used by the glass redesign."""
+"""Dashboard metrics and the theme tokens used by the glass redesign."""
 import unittest
 
 from core.models import CheckResult, Status
-from ui import theme as t
 from core.summary import metrics
-from ui.widgets.circular_progress import arc_image, track_image
+from qtui import theme as t
+
+
+def luminance(color):
+    channels = []
+    for i in (1, 3, 5):
+        value = int(color[i:i + 2], 16) / 255
+        channels.append(value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def contrast(a, b):
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
 
 
 class Report:
     def __init__(self, results):
         self.results = results
-
-
-class RingImages(unittest.TestCase):
-    def test_arc_grows_with_progress_and_keeps_size(self):
-        base = track_image(96, 10, t.GLASS_ACCENT, t.GLASS)
-        empty, half, full = (arc_image(96, 10, f, base, t.ACCENT) for f in (0.0, 0.5, 1.0))
-        self.assertEqual(half.size, (96, 96))
-        count = lambda image: sum(1 for p in image.convert("RGB").getdata() if p == (0x25, 0x63, 0xEB))
-        self.assertEqual(count(empty), 0)
-        self.assertLess(count(half), count(full))
-        self.assertGreater(count(half), 0)
-
-    def test_images_are_cached_by_size_and_colours(self):
-        self.assertIs(track_image(96, 10, t.GLASS_ACCENT, t.GLASS), track_image(96, 10, t.GLASS_ACCENT, t.GLASS))
 
 
 class Metrics(unittest.TestCase):
@@ -39,10 +37,24 @@ class Metrics(unittest.TestCase):
 
 
 class Tokens(unittest.TestCase):
-    def test_radii_and_mist(self):
+    def test_radii_accent_and_mist(self):
         self.assertEqual(t.MIST.upper(), "#EEF2FF")
         self.assertTrue(16 <= t.RADIUS <= t.RADIUS_HERO <= 20)
         self.assertEqual(t.ACCENT.upper(), "#2563EB")
+
+    def test_every_colour_token_is_hex(self):
+        for name in ("BG SURFACE SUBTLE HOVER BORDER BORDER_STRONG TEXT TEXT_2 MUTED ACCENT ACCENT_HOVER "
+                     "ACCENT_SOFT ACCENT_BORDER PANEL INDIGO EDGE_DARK").split():
+            self.assertRegex(getattr(t, name), r"^#[0-9A-Fa-f]{6}$", name)
+
+    def test_text_is_readable_on_every_surface(self):
+        for surface in (t.BG, t.SURFACE, t.PANEL, t.SUBTLE, t.ACCENT_SOFT):
+            self.assertGreaterEqual(contrast(t.TEXT, surface), 7, surface)
+            self.assertGreaterEqual(contrast(t.TEXT_2, surface), 4.5, surface)
+            self.assertGreaterEqual(contrast(t.MUTED, surface), 4.5, surface)
+        for background, foreground in (*t.STATUS.values(), t.WARN, t.FAIL):
+            self.assertGreaterEqual(contrast(foreground, background), 4.5, (background, foreground))
+        self.assertGreaterEqual(contrast("#FFFFFF", t.ACCENT), 4.5)          # button label on Royal Blue
 
 
 if __name__ == "__main__":

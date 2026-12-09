@@ -53,14 +53,14 @@ flowchart TB
 
 **Windows 10/11 (64-bit)**
 
-1. Download `NetGit-Setup-v4.1.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
+1. Download `NetGit-Setup-v5.0.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
    (or the portable `netgit.exe`).
 2. Run it, read the License Agreement and Privacy Policy, and choose **I accept the agreement**.
 3. Start NetGit from the Start Menu or Desktop shortcut and approve the Windows administrator (UAC) prompt.
 
-Installing 4.1.0 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
+Installing 5.0.0 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
 
-**Linux (x86-64, desktop with Tk)**
+**Linux (x86-64, desktop; Qt platform libraries are bundled)**
 
 ```bash
 chmod +x netgit-linux-x86_64
@@ -259,7 +259,7 @@ Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer, then:
 ```powershell
 pip install -r requirements.txt
 python build.py              # dist\netgit.exe
-python build.py --installer  # also Output\NetGit-Setup-v4.1.0.exe
+python build.py --installer  # also Output\NetGit-Setup-v5.0.0.exe
 python build.py --icon-only  # assets\netgit.ico
 ```
 
@@ -281,9 +281,8 @@ existing one. Never change the installer's `AppId`.
 
 ```powershell
 python -m unittest              # engine and packaging checks
-python -m tests.ui_smoke        # drives the window against a simulated network
 python -m tests.windows_smoke   # real scan; Windows only
-xvfb-run -a python -m tests.ui_smoke   # Linux, headless
+QT_QPA_PLATFORM=offscreen python -m unittest   # Qt UI tests run headless
 ```
 
 Both GitHub workflows (**CI** and **Release**) run only when started by hand.
@@ -318,3 +317,8 @@ tests/          simulated-network scenarios and Windows smoke tests
 ## License
 
 Proprietary. See [LICENSE_AND_PRIVACY.txt](LICENSE_AND_PRIVACY.txt).
+
+## Licensing of the interface
+
+The interface uses Qt 6 through PySide6 (Essentials), licensed under the **LGPLv3**, linked dynamically. See
+`THIRD_PARTY_NOTICES.txt` and the `licenses/` folder. NetGit uses no paid or GPL-only Qt components.

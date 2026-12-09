@@ -6,10 +6,7 @@
 # Desktop UI (Qt 6 for Python, LGPLv3). Only the Essentials package is used: no GPL-only or commercial Qt add-ons.
 PySide6-Essentials>=6.8,<7
 
-# Legacy CustomTkinter interface, removed once every page is ported (milestone 4)
-customtkinter>=5.2.2,<6.0
-
-# Icon generation and image assets
+# Logo, icon and bot artwork
 pillow>=10.4
 
 # PDF report export (BSD license)
