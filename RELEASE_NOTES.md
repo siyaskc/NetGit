@@ -1,9 +1,24 @@
-## NetGit 5.0.0
+## NetGit 5.1.0
 
 **Windows and Linux, read-only, offline-first.** NetGit never changes system settings and sends nothing
 anywhere unless you opt in.
 
 ### What's new
+
+- **White & Royal Blue Neumorphism.** Crisp white and soft ice-white raised/recessed surfaces paired with
+  `#2563EB` Royal Blue accents, explicit light `QPalette` and `NetGitStyle` (`QProxyStyle`) controls, and zero
+  offscreen flicker on minimize, restore, or maximize (`NETGIT_NO_EFFECTS=1` supported).
+- **Clean NetGit branding.** Streamlined window and primary application title to `NetGit`.
+- **Unmistakable checkboxes & selectors.** High-contrast `#2563EB` blue checked badges with white checkmarks,
+  light neumorphic unchecked wells, and crisp light dropdowns across Scan, Sidebar, Nmap, Wireshark, Assistant,
+  Connectors, and Export.
+- **Split Networking & Topology diagnostics.** Distinct `IT Support`, `Networking`, `Topology`, and `Security`
+  scan groups, a `Topology & Path` preset, a collapsible Local Topology visual summary in `Full 360° Scan`, and a
+  dedicated `Topology` view (`Networking · Path & Hops` and `Topology · Neighbors & VLAN`, anonymized on copy).
+- **Interactive AI Assistant bot.** Smooth cursor-glancing eyes, subtle head turn, hover/click feedback, and
+  natural blinking (`NETGIT_NO_EFFECTS=1` / `NETGIT_REDUCED_MOTION=1` respected).
+
+### Also in 5.0.0
 
 - **New Qt interface (PySide6, LGPLv3).** NetGit moved from CustomTkinter to Qt 6. The window is opaque and drawn by
   Qt's native compositor, and minimizing, restoring or maximizing is handled in one batched repaint, so the black
@@ -47,7 +62,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v5.0.0.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.1.0.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |
