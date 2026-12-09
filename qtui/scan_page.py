@@ -261,6 +261,12 @@ class ScanPage(Page):
             self.phase.setText("Scan cancelled" if self.app.report and self.app.report.cancelled else "Scan complete")
             self.ring.set_fraction(1.0, "complete")
 
+    def note(self, message: str, failed: bool = False) -> None:
+        """Appends the outcome of an automatic action to the status line."""
+        self.status.setText(f"{self.status.text()}  \u00b7  {message}")
+        if failed:
+            self.status.setStyleSheet(f"color:{t.FAIL[1]}")
+
     # -- results
     def on_report(self) -> None:
         self._expanded = {r.check_id for r in self.app.report.results if r.status.value == "FAIL"}
