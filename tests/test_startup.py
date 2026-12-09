@@ -21,7 +21,8 @@ print(",".join(heavy))
 """
 DEFERRED = ("reportlab", "qtui.nmap_page", "qtui.wireshark_page", "qtui.assistant_page", "qtui.connectors_page",
             "qtui.export_page", "qtui.compare_page", "qtui.watch_page", "qtui.scan_page",
-            "qtui.dashboard_page", "qtui.bot", "core.ai_agent", "engine.nmap_tool", "engine.wireshark_tool")
+            "qtui.dashboard_page", "qtui.topology_page", "qtui.topology_widget", "qtui.bot",
+            "core.ai_agent", "engine.nmap_tool", "engine.wireshark_tool")
 STARTUP_LIMIT_S = 5.0          # about 0.5 s on a laptop; the margin is for shared CI runners
 
 

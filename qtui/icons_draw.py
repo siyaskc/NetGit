@@ -35,6 +35,13 @@ def draw_icon(name: str, color: str) -> Image.Image:
     elif name == "scan":
         ring(9, 9, 7)
         ring(9, 9, 3)
+    elif name == "topology":
+        line(9, 3.5, 4, 13.5)
+        line(9, 3.5, 14, 13.5)
+        line(4, 13.5, 14, 13.5)
+        dot(9, 3.5, 2.0)
+        dot(4, 13.5, 2.0)
+        dot(14, 13.5, 2.0)
     elif name == "watch":
         line(2, 10, 5, 10, 7.5, 4, 10.5, 14, 13, 9, 16, 9)
     elif name == "compare":

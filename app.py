@@ -38,7 +38,7 @@ def self_test(timeout: float = 150) -> int:
             time.sleep(0.02)
         report = window.report
         if report is not None:
-            for name in ("dashboard", "watch", "compare", "assistant", "nmap", "wireshark", "connectors", "export"):
+            for name in ("dashboard", "topology", "watch", "compare", "assistant", "nmap", "wireshark", "connectors", "export"):
                 window.show_page(name)
                 app.processEvents()
         exported = report is None or _can_export(report, window.analysis)

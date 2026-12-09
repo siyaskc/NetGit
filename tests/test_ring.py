@@ -41,10 +41,17 @@ class Tokens(unittest.TestCase):
         self.assertEqual(t.MIST.upper(), "#EEF2FF")
         self.assertTrue(16 <= t.RADIUS <= t.RADIUS_HERO <= 20)
         self.assertEqual(t.ACCENT.upper(), "#2563EB")
+        self.assertEqual(t.ACCENT_HOVER.upper(), "#1D4ED8")
+        self.assertEqual(t.BG.upper(), "#F4F7FB")
+        self.assertEqual(t.SURFACE.upper(), "#FFFFFF")
+        self.assertEqual(t.SUBTLE.upper(), "#E9EFF7")
+        self.assertEqual(t.NEU_RECESS.upper(), "#E9EFF7")
+        self.assertEqual(t.EDGE_LIGHT.upper(), "#FFFFFF")
+        self.assertEqual(t.qt_text("Port & LAN Sweep"), "Port && LAN Sweep")
 
     def test_every_colour_token_is_hex(self):
         for name in ("BG SURFACE SUBTLE HOVER BORDER BORDER_STRONG TEXT TEXT_2 MUTED ACCENT ACCENT_HOVER "
-                     "ACCENT_SOFT ACCENT_BORDER PANEL INDIGO EDGE_DARK").split():
+                     "ACCENT_SOFT ACCENT_BORDER PANEL INDIGO EDGE_DARK NEU_SHADOW NEU_RECESS EDGE_LIGHT").split():
             self.assertRegex(getattr(t, name), r"^#[0-9A-Fa-f]{6}$", name)
 
     def test_text_is_readable_on_every_surface(self):

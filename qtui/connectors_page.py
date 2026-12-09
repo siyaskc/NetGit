@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget, QFrame)
 
@@ -80,6 +81,7 @@ class ConnectorsPage(Page):
 
     def _toggle(self, grid, row, name, label) -> None:
         box = QCheckBox(label)
+        box.setCursor(Qt.CursorShape.PointingHandCursor)
         box.setChecked(bool(self.store.setting(name)))
         box.clicked.connect(lambda _=False, n=name: self._set(n))
         self.toggles[name] = box

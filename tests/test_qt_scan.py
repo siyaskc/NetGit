@@ -63,8 +63,16 @@ class ScanFlow(unittest.TestCase):
         self.assertTrue(scan.run_button.isEnabled() and not scan.cancel_button.isEnabled())
         self.assertTrue(self.window.header.run_button.isEnabled())
         self.assertGreater(len(scan.cards), 0)
+        self.assertIsNotNone(scan.topology_summary)
+        self.assertIn("192.168.10.1", scan.topology_summary.gateway_badge.text())
         # failing checks open by default
         self.assertTrue(all(c.expanded for c in scan.cards if c.result.status.value == "FAIL"))
+
+    def test_split_profile_sections_exist(self):
+        scan = self.window.pages["scan"]
+        self.assertEqual(set(scan.card.sections), {"IT Support", "Networking", "Topology", "Security"})
+        self.assertIn("topology", scan.card.boxes)
+        self.assertIn("path", scan.card.boxes)
 
     def test_header_search_filters_and_clears(self):
         scan = self.run_scan()

@@ -12,7 +12,9 @@ def create_application(argv=None):
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setApplicationName("NetGit")
-    app.setStyle("Fusion")                 # one consistent base style on Windows 10/11 and Linux
+    if not isinstance(app.style(), t.NetGitStyle):
+        app.setStyle(t.NetGitStyle())    # crisp light-neumorphic Fusion controls on Windows 10/11 and Linux
+    app.setPalette(t.light_palette())
     app.setFont(t.font(9.5))
     app.setStyleSheet(t.stylesheet())
     return app

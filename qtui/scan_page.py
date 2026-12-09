@@ -17,6 +17,7 @@ from .glass import GlassCard
 from .page_base import Page
 from .profile import ProfileCard, link
 from .results import Banner, ResultCard, SectionLabel
+from .topology_widget import TopologySummaryCard
 from .widgets import Badge, ProgressRing, primary
 
 FILTERS = {"All": None, "Issues": ("FAIL", "WARN"), "Passed": ("PASS",), "Other": ("INFO", "SKIP")}
@@ -134,8 +135,7 @@ class ScanPage(Page):
             b = QPushButton(name)
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet(f"QPushButton {{ border-radius:12px; min-height:22px; padding:0 12px; }} "
-                            f"QPushButton:checked {{ background:{t.ACCENT}; color:white; border-color:{t.ACCENT}; }}")
+            b.setStyleSheet(t.segmented_qss(min_height=24, radius=12, padding="0 12px"))
             b.clicked.connect(lambda _=False, n=name: self.set_filter(n))
             bar.addWidget(b)
             self.filter_buttons[name] = b
@@ -143,7 +143,7 @@ class ScanPage(Page):
         self.fold_button = QPushButton("Collapse sections")
         self.fold_button.clicked.connect(self.toggle_all)
         bar.addWidget(self.fold_button)
-        self.export_button = primary(QPushButton("Export  ▾"))
+        self.export_button = primary(QPushButton("Export"))
         self.export_menu = QMenu(self)
         for label, extension in EXPORTS:
             action = QAction(label, self)
@@ -166,6 +166,7 @@ class ScanPage(Page):
         self._closed: set[str] = set()
         self.cards: list[ResultCard] = []
         self.sections: list[SectionLabel] = []
+        self.topology_summary: TopologySummaryCard | None = None
         self._started = 0.0
         self._live = {"PASS": 0, "WARN": 0, "FAIL": 0}
         self._ticker = QTimer(self)
@@ -306,6 +307,9 @@ class ScanPage(Page):
             shown = [r for r in shown if self.query in " ".join(
                 (r.check_id, r.title, r.status.value, r.layer, r.summary)).lower()]
         widgets: list[QWidget] = [Banner(self.app.analysis, partial=report.cancelled)]
+        self.topology_summary = TopologySummaryCard(self.app)
+        self.topology_summary.update_from_report(report)
+        widgets.append(self.topology_summary)
         self.cards, self.sections = [], []
         layers: dict[str, list] = {}
         for result in shown:

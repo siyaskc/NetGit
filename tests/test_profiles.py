@@ -23,6 +23,7 @@ class Profiles(unittest.TestCase):
         self.assertEqual(profiles.check_ids(profiles.BY_KEY), {c.check_id for c in ALL_CHECKS})
 
     def test_presets(self):
+        self.assertEqual(profiles.GROUPS, ("IT Support", "Networking", "Topology", "Security"))
         self.assertEqual(profiles.preset_for(profiles.IT_DEFAULT), "it")
         for key, (_, modules) in profiles.PRESETS.items():
             self.assertEqual(profiles.preset_for(modules), key)
