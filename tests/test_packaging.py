@@ -62,7 +62,7 @@ class Packaging(unittest.TestCase):
         self.assertIn("--uac-admin", build.pyinstaller_args("windows"))
 
     def test_version_is_consistent_everywhere(self):
-        self.assertEqual(__version__, "5.0.0")
+        self.assertEqual(__version__, "5.1.0")
         self.assertEqual(build.SETUP.name, f"NetGit-Setup-v{__version__}.exe")
         for name in ("README.md", "RELEASE_NOTES.md", "installer.iss"):
             self.assertIn(__version__, (ROOT / name).read_text(encoding="utf-8"), name)
