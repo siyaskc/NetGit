@@ -210,5 +210,39 @@ class BridgeEndToEnd(unittest.TestCase):
         self.assertGreaterEqual(len(ws["filters"]), 4)
 
 
+class LinuxWebViewEnvironment(unittest.TestCase):
+    def test_configure_linux_env_sets_webkit_safety_flags_and_cleans_frozen_pixbuf(self):
+        from unittest import mock
+        import sys
+        import webui.app as wapp
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_meipass = str(Path(tmp) / "meipass")
+            fake_pixbuf = str(Path(tmp) / "missing" / "loaders.cache")
+            fake_gio = str(Path(tmp) / "missing_gio")
+            orig_env = {
+                "DISPLAY": ":99",
+                "NETGIT_SELF_TEST": "1",
+                "GDK_PIXBUF_MODULE_FILE": fake_pixbuf,
+                "GIO_MODULE_DIR": fake_gio,
+                "LD_LIBRARY_PATH": fake_meipass,
+            }
+            with mock.patch.dict(os.environ, orig_env, clear=True), \
+                 mock.patch.object(wapp.osinfo, "IS_LINUX", True), \
+                 mock.patch.object(wapp.osinfo, "frozen", return_value=True), \
+                 mock.patch("os.path.exists", return_value=False), \
+                 mock.patch.object(sys, "_MEIPASS", fake_meipass, create=True):
+                wapp._configure_linux_env()
+                self.assertEqual(os.environ.get("NO_AT_BRIDGE"), "1")
+                self.assertEqual(os.environ.get("GDK_BACKEND"), "x11")
+                self.assertEqual(os.environ.get("WEBKIT_DISABLE_COMPOSITING_MODE"), "1")
+                self.assertEqual(os.environ.get("WEBKIT_DISABLE_DMABUF_RENDERER"), "1")
+                self.assertEqual(os.environ.get("LIBGL_ALWAYS_SOFTWARE"), "1")
+                self.assertEqual(os.environ.get("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS"), "1")
+                self.assertNotIn("GDK_PIXBUF_MODULE_FILE", os.environ)
+                self.assertNotIn("GIO_MODULE_DIR", os.environ)
+                self.assertIsNone(wapp._select_icon())
+
+
 if __name__ == "__main__":
     unittest.main()
