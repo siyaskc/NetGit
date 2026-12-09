@@ -7,55 +7,111 @@ from __future__ import annotations
 
 import os
 import sys
-import time
+import threading
 
 # --self-test exit codes
 OK, STARTUP_FAILED, TIMED_OUT, UI_ERROR, COLLECTOR_ERROR, EXPORT_ERROR = 0, 2, 3, 4, 5, 6
 
 
 def self_test(timeout: float = 150) -> int:
-    """Proves a packaged build can open its window and run a real read-only scan.
+    """Proves a packaged build can open its pywebview window, navigate all views, scan, and export.
 
     Reports only through the exit code, so the elevated process writes no files.
     """
+    errors: list = []
+    state: dict = {"exported": False, "nav_ok": False, "report": None, "analysis": None}
     try:
+        import webview
+        from core import osinfo
         from core.profiles import BY_KEY
-        from qtui.app import create_application
-        app = create_application()
-        from qtui.main_window import NetGitWindow
-        errors: list = []
-        sys.excepthook = lambda *exc: errors.append(exc)           # Qt reports slot errors through the hook
-        window = NetGitWindow(automation=False)                     # a test run must never post alerts
-        window.show()
-        window.show_page("scan")
-        # every module except the LAN sweep: a build machine's network must not be scanned
-        window.pages["scan"].card.select(key for key in BY_KEY if key != "sweep")
-        window.start_scan()
-        end = time.monotonic() + timeout
-        while (window.report is None or window.pages["scan"].ring.animating) and not errors \
-                and time.monotonic() < end:
-            app.processEvents()
-            time.sleep(0.02)
-        report = window.report
-        if report is not None:
-            for name in ("dashboard", "topology", "watch", "compare", "assistant", "nmap", "wireshark", "connectors", "export"):
-                window.show_page(name)
-                app.processEvents()
-        exported = report is None or _can_export(report, window.analysis)
-        window.close()
-    except Exception:  # a windowed build must never block on an error dialog here
-        if os.environ.get("NETGIT_DEBUG"):       # opt-in: show why, on stderr only (no file is written)
+        from webui.app import TITLE, _configure_linux_env, _select_icon
+        from webui.bridge import NetGitBridge
+        from webui.paths import index_url
+
+        _configure_linux_env()
+        done_event = threading.Event()
+        holder: dict = {}
+
+        def on_event(name, data):
+            if name == "scan_done":
+                bridge = holder.get("bridge")
+                if bridge is not None:
+                    state["report"] = bridge._report
+                    state["analysis"] = bridge._analysis
+                done_event.set()
+            elif name == "scan_error":
+                errors.append(RuntimeError(data.get("error", "scan_error")))
+                done_event.set()
+
+        bridge = NetGitBridge(automation=False, on_event=on_event)
+        holder["bridge"] = bridge
+        window = webview.create_window(
+            TITLE,
+            url=index_url(),
+            js_api=bridge,
+            width=1200,
+            height=800,
+            background_color="#141519",
+        )
+        bridge.attach_window(window)
+
+        def verify_worker():
+            try:
+                if not window.events.loaded.wait(25):
+                    errors.append(RuntimeError("WebView failed to load UI"))
+                    return
+                # Run every module except Port & LAN Sweep (never sweep a CI host network)
+                res = bridge.start_scan({
+                    "modules": [key for key in BY_KEY if key != "sweep"],
+                    "sweep_authorized": False,
+                })
+                if not res.get("ok"):
+                    errors.append(RuntimeError(res.get("error", "start_scan failed")))
+                    return
+                done_event.wait(timeout)
+                nav_js = (
+                    "(() => {"
+                    " const views = ['dashboard','scan','topology','watch','compare',"
+                    "'assistant','nmap','wireshark','connectors','export'];"
+                    " if (!window.__netgitNavigate) return 'missing-nav';"
+                    " for (const v of views) { window.__netgitNavigate(v); }"
+                    " return document.title;"
+                    "})()"
+                )
+                nav_title = window.evaluate_js(nav_js)
+                state["nav_ok"] = (nav_title == TITLE)
+                if state["report"] is not None:
+                    state["exported"] = _can_export(state["report"], state["analysis"])
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                bridge.shutdown()
+                try:
+                    window.destroy()
+                except Exception:
+                    pass
+
+        webview.start(
+            verify_worker,
+            gui="gtk" if osinfo.IS_LINUX else None,
+            private_mode=True,
+            icon=_select_icon(),
+        )
+    except Exception:
+        if os.environ.get("NETGIT_DEBUG"):
             import traceback
             traceback.print_exc()
         return STARTUP_FAILED
-    if errors:
-        if os.environ.get("NETGIT_DEBUG"):
+
+    if errors or not state["nav_ok"]:
+        if os.environ.get("NETGIT_DEBUG") and errors:
             import traceback
-            traceback.print_exception(*errors[0])
+            traceback.print_exception(type(errors[0]), errors[0], errors[0].__traceback__)
         return UI_ERROR
+    report = state["report"]
     if report is None:
         return TIMED_OUT
-    if not exported:
+    if not state["exported"]:
         return EXPORT_ERROR
     broken = any(r.summary.startswith("Check could not complete") for r in report.results)
     if broken or report.snapshot.errors or not report.snapshot.available:
@@ -82,7 +138,7 @@ def main() -> int:
         print(osinfo.unsupported_message(), file=sys.stderr)
         return 1
     try:
-        from qtui.app import main as run
+        from webui.app import main as run
     except ImportError as exc:
         print(f"Missing dependency ({exc}). Run: pip install -r requirements.txt", file=sys.stderr)
         return 1

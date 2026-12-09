@@ -1,11 +1,10 @@
-"""Build NetGit (PySide6 / Qt 6, LGPLv3) into executables.
+"""Build NetGit (pywebview + bundled local HTML/CSS/JS) into executables.
 
-    python build.py              Windows: generate the icon and build dist/netgit.exe (portable, one file)
+    python build.py              Windows: generate icons and build dist/netgit.exe (portable, one file)
     python build.py --installer  Windows: also build the one-folder app and compile Output/NetGit-Setup-v<version>.exe
-                                 (needs Inno Setup). The installed app is a folder, so Qt starts fast and its shared
-                                 libraries stay separate files, as the LGPL expects.
+                                 (needs Inno Setup).
     python build.py --linux      Linux x86-64: build dist/netgit-linux-x86_64 (default on Linux)
-    python build.py --icon-only  only generate assets/netgit.ico
+    python build.py --icon-only  only generate assets/netgit.ico and assets/netgit.png
     python build.py --checksums FILE... --out SHA256SUMS.txt   write the release checksum list
 """
 from __future__ import annotations
@@ -19,10 +18,11 @@ import sys
 from pathlib import Path
 
 from core import __app_name__, __version__
-from qtui.pages import PAGE_SPECS
 
 ROOT = Path(__file__).resolve().parent
 ICON = ROOT / "assets" / "netgit.ico"
+PNG_ICON = ROOT / "assets" / "netgit.png"
+WEB_ASSETS = ROOT / "webui" / "assets"
 WORK = ROOT / "build"
 EXE = ROOT / "dist" / "netgit.exe"
 FOLDER = ROOT / "dist" / "netgit"
@@ -32,9 +32,11 @@ SETUP = ROOT / "Output" / f"NetGit-Setup-v{__version__}.exe"
 
 
 def make_icon(path: Path = ICON) -> Path:
-    """Write the 3-node NetGit mark as a multi-size Windows icon."""
-    from core.logo import save_ico
-    return save_ico(path)
+    """Write the 3-node NetGit mark as a Windows .ico and a 128x128 PNG icon."""
+    from core.logo import draw_logo, save_ico
+    save_ico(path)
+    draw_logo(128).save(path.with_suffix(".png"), format="PNG")
+    return path
 
 
 def version_file() -> Path:
@@ -58,23 +60,12 @@ def version_file() -> Path:
     return path
 
 
-# Packages NetGit never imports but that PyInstaller's hooks or an environment can still drag in, plus every Qt
-# module the interface does not use (only QtCore, QtGui and QtWidgets are needed). Fewer files shorten a cold
-# start and shrink the download. tests/test_startup.py checks that no excluded name is imported by the source.
+# Heavy / legacy GUI packages NetGit does not use anymore; stripped so builds stay lean and free-licensed.
 EXCLUDES = (
     "numpy", "scipy", "pandas", "matplotlib", "IPython", "jupyter", "notebook", "pytest", "setuptools",
     "pkg_resources", "wheel", "pip", "distutils", "lib2to3", "pydoc_data", "test",
-    "tkinter", "_tkinter", "customtkinter", "PyQt5", "PyQt6", "PySide2", "wx", "gi", "cv2", "sqlite3", "xmlrpc",
-    "curses",
-    "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineQuick", "PySide6.QtQuick",
-    "PySide6.QtQml", "PySide6.QtQuickWidgets", "PySide6.QtQuickControls2", "PySide6.Qt3DCore", "PySide6.QtMultimedia",
-    "PySide6.QtMultimediaWidgets", "PySide6.QtPdf", "PySide6.QtPdfWidgets", "PySide6.QtSql", "PySide6.QtTest",
-    "PySide6.QtDesigner", "PySide6.QtHelp", "PySide6.QtCharts", "PySide6.QtDataVisualization", "PySide6.QtSvg",
-    "PySide6.QtSvgWidgets", "PySide6.QtPrintSupport", "PySide6.QtNetwork", "PySide6.QtOpenGL",
-    "PySide6.QtOpenGLWidgets", "PySide6.QtConcurrent", "PySide6.QtDBus", "PySide6.QtXml", "PySide6.QtBluetooth",
-    "PySide6.QtNfc", "PySide6.QtPositioning", "PySide6.QtSensors", "PySide6.QtSerialPort", "PySide6.QtWebSockets",
-    "PySide6.QtScxml", "PySide6.QtStateMachine", "PySide6.QtRemoteObjects", "PySide6.QtSpatialAudio",
-    "PySide6.QtTextToSpeech", "PySide6.QtUiTools", "PySide6.QtLocation", "PySide6.QtHttpServer",
+    "tkinter", "_tkinter", "customtkinter", "PyQt5", "PyQt6", "PySide2", "PySide6", "wx", "cv2", "sqlite3",
+    "xmlrpc", "curses",
 )
 
 
@@ -82,7 +73,22 @@ def pyinstaller_args(target: str = "windows", onedir: bool = False) -> list[str]
     sep = os.pathsep
     windows = target == "windows"
     platform_args = (["--noconsole", "--uac-admin", "--icon", str(ICON), "--version-file", str(version_file())]
-                     if windows else [])      # Linux: no UAC, and the window icon is drawn at run time
+                     if windows else [])
+    hidden_imports = [
+        "webview", "bottle", "proxy_tools", "webui.app", "webui.paths", "webui.bridge",
+        *(["webview.platforms.winforms", "webview.platforms.edgechromium", "pythonnet", "clr_loader"]
+          if windows else ["webview.platforms.gtk", "gi"]),
+    ]
+    data_args = [
+        "--add-data", f"{WEB_ASSETS}{sep}webui/assets",
+        "--add-data", f"{ICON}{sep}assets",
+        "--add-data", f"{ROOT / 'LICENSE_AND_PRIVACY.txt'}{sep}.",
+        "--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.txt'}{sep}.",
+        "--add-data", f"{ROOT / 'licenses'}{sep}licenses",
+    ]
+    if PNG_ICON.is_file():
+        data_args += ["--add-data", f"{PNG_ICON}{sep}assets"]
+
     return [
         str(ROOT / "app.py"),
         "--name", "netgit" if windows else LINUX_NAME,
@@ -91,15 +97,10 @@ def pyinstaller_args(target: str = "windows", onedir: bool = False) -> list[str]
         "--noconfirm",
         "--clean",
         *[arg for name in EXCLUDES for arg in ("--exclude-module", name)],
-        # pages are imported by name when first opened, so PyInstaller cannot find them by itself
-        *[arg for module, _ in PAGE_SPECS.values() for arg in ("--hidden-import", module)],
-        "--hidden-import", "qtui.verify_dialog", "--hidden-import", "qtui.bot",
+        *[arg for module in hidden_imports for arg in ("--hidden-import", module)],
         # reportlab loads its built-in font metrics by name
         "--collect-submodules", "reportlab.pdfbase",
-        "--add-data", f"{ICON}{sep}assets",
-        "--add-data", f"{ROOT / 'LICENSE_AND_PRIVACY.txt'}{sep}.",
-        "--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.txt'}{sep}.",
-        "--add-data", f"{ROOT / 'licenses'}{sep}licenses",
+        *data_args,
         "--distpath", str(ROOT / "dist"),
         "--workpath", str(WORK),
         "--specpath", str(WORK),
@@ -126,8 +127,9 @@ def build_linux() -> None:
         raise SystemExit("The Linux build targets x86-64; run it on an x86-64 machine.")
     try:
         import PyInstaller.__main__
-        import PySide6        # noqa: F401
-        import reportlab      # noqa: F401
+        import webview          # noqa: F401
+        import gi               # noqa: F401
+        import reportlab        # noqa: F401
     except ImportError as exc:
         raise SystemExit(f"Missing dependency ({exc}). Run: pip install -r requirements.txt")
     make_icon()
@@ -140,8 +142,8 @@ def build_linux() -> None:
 def build_exe() -> None:
     try:
         import PyInstaller.__main__
-        import PySide6        # noqa: F401  (fail early if missing)
-        import reportlab      # noqa: F401
+        import webview          # noqa: F401  (fail early if missing)
+        import reportlab        # noqa: F401
     except ImportError as exc:
         raise SystemExit(f"Missing dependency ({exc}). Run: pip install -r requirements.txt")
     make_icon()
@@ -151,7 +153,7 @@ def build_exe() -> None:
 
 
 def build_folder() -> None:
-    """The installed app: a folder (netgit.exe plus Qt's shared libraries) that Setup copies to Program Files."""
+    """The installed app: a folder that Setup copies to Program Files."""
     make_icon()
     import PyInstaller.__main__
     PyInstaller.__main__.run(pyinstaller_args(onedir=True))
@@ -199,7 +201,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Build NetGit")
     parser.add_argument("--installer", action="store_true", help="also compile the Setup wizard (Windows)")
     parser.add_argument("--linux", action="store_true", help="build the Linux x86-64 executable")
-    parser.add_argument("--icon-only", action="store_true", help="only generate the icon")
+    parser.add_argument("--icon-only", action="store_true", help="only generate the icons")
     parser.add_argument("--checksums", nargs="+", metavar="FILE", help="write SHA-256 checksums of these files")
     parser.add_argument("--out", default="SHA256SUMS.txt", help="where --checksums writes (default: %(default)s)")
     args = parser.parse_args(argv)

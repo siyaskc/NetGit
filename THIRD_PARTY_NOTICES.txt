@@ -1,32 +1,27 @@
 NetGit - Third-party notices
 ============================
 
-NetGit's desktop interface is built with Qt 6, through PySide6 ("Qt for Python").
+NetGit's desktop interface is built with pywebview paired with bundled local HTML5, CSS3,
+and Vanilla JavaScript assets (100% offline, zero external CDNs, zero paid frameworks):
 
-  Qt 6 / PySide6 (Essentials) - Copyright (C) The Qt Company Ltd. and other contributors.
-  Licensed under the GNU Lesser General Public License, version 3 (LGPLv3).
-  Project:  https://www.qt.io/   and   https://wiki.qt.io/Qt_for_Python
-  Source:   https://code.qt.io/cgit/pyside/pyside-setup.git/  and  https://download.qt.io/official_releases/
+  pywebview        BSD-3-Clause license             desktop webview host
+  pythonnet        MIT license                      Windows .NET / WebView2 bridge
+  clr_loader       MIT license                      .NET runtime loader
+  bottle           MIT license                      WSGI utility dependency of pywebview
+  proxy_tools      MIT license                      proxy helpers for pywebview
+  cffi / pycparser MIT-0 / BSD-3-Clause             FFI dependency on Windows
 
-NetGit uses only the free, open-source LGPLv3 modules (QtCore, QtGui, QtWidgets). No commercial Qt license, no
-GPL-only Qt add-on and no paid Qt feature is used.
-
-Your rights under the LGPLv3
-----------------------------
-* Qt and PySide6 are used as shared (dynamically linked) libraries. In the installed Windows app they are separate
-  files in the program folder (for example Qt6Core.dll and the PySide6 folder), so you can replace them with another
-  build of the same Qt / PySide6 version. NetGit itself is not licensed under the LGPL.
-* The full licence texts are in the "licenses" folder next to this file (LGPL-3.0.txt, which refers to
-  GPL-3.0.txt) and at https://www.gnu.org/licenses/lgpl-3.0.html
-* To run NetGit with your own Qt, install the application from source (see README.md: pip install -r
-  requirements.txt, then python app.py), choosing the PySide6 version you want.
-* The portable netgit.exe and the Linux binary are single files that unpack the same libraries into a temporary
-  folder when they start; use the installer or the source for a version with replaceable libraries.
+Platform Web Engines
+--------------------
+* Windows 10/11: Microsoft Edge WebView2 Evergreen Runtime (system component)
+* Linux: GTK 3, PyGObject and WebKit2GTK, licensed under the GNU Lesser General Public
+  License (LGPL). The full licence texts are in the "licenses" folder next to this file
+  (LGPL-3.0.txt, which refers to GPL-3.0.txt) and at https://www.gnu.org/licenses/lgpl-3.0.html
 
 Other libraries
 ---------------
-  Pillow           HPND licence                     logo, icons and image generation
-  ReportLab        BSD licence                      PDF export
-  PyInstaller      GPLv2 with a bootloader exception  builds the executables
+  Pillow           HPND license                     logo, icons and image generation
+  ReportLab        BSD license                      PDF export
+  PyInstaller      GPLv2 with a bootloader exception builds the executables
 
-NetGit contains no code copied from the Qt Company's commercial offerings. "Qt" is a trademark of The Qt Company Ltd.
+NetGit uses zero paid Qt commercial licenses and makes zero unrequested external network calls.

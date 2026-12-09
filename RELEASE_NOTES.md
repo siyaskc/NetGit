@@ -1,4 +1,15 @@
-## NetGit 5.1.0
+## NetGit 5.2.0
+
+**100% free & open-source `pywebview` desktop shell, bundled offline HTML5/CSS3/Vanilla JS, read-only diagnostics.** NetGit never changes system settings and sends nothing unless you explicitly opt in.
+
+### What's new in 5.2.0
+
+- **Pywebview + Local Offline Web UI.** Replaced Qt/PySide6 with lightweight `pywebview` (Windows Edge WebView2 & Linux WebKit2GTK) and bundled local HTML5, CSS3, and Vanilla JS assets—zero external CDNs and zero paid licenses.
+- **Matte Charcoal-Black & Electric Violet Skeuomorphism.** Crisp dark charcoal raised/recessed surfaces paired with vivid electric violet accents, tactile hover-to-recess controls, vivid violet custom checkboxes, and clear semantic status pills.
+- **Zero-Glitch Layout & Collapsible Navigation.** Smooth collapsible left sidebar with non-overlapping footer controls (`Check for updates`, `Verify a download...`, `Check at startup`), plus a `Wide View` workspace toggle.
+- **All 10 Views Wired Live.** Dashboard telemetry pulses & domain health index, Full 360° Scan (23 checks across 4 split categories), Topology path & neighbor map, Watch Mode, Compare PCs, interactive cursor-glancing & blinking Violet Bot in AI Assistant, Nmap Scanner, Wireshark/TShark capture, API Connectors, and default-anonymized Export & SHA-256 Download Verifier.
+
+### Earlier in 5.1.0
 
 **Windows and Linux, read-only, offline-first.** NetGit never changes system settings and sends nothing
 anywhere unless you opt in.
@@ -62,7 +73,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v5.1.0.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.2.0.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

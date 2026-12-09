@@ -5,7 +5,7 @@
 <div align="center">
   <a href="https://github.com/siyaskc/NetGit/releases"><img src="https://img.shields.io/badge/Releases-latest-0F172A?style=for-the-badge&labelColor=0F172A&logo=github&logoColor=22D3EE" alt="Releases"/></a>
   <a href="https://net-git.pages.dev"><img src="https://img.shields.io/badge/Website-net--git.pages.dev-0F172A?style=for-the-badge&labelColor=0F172A&logo=cloudflarepages&logoColor=22D3EE" alt="Website"/></a>
-  <img src="https://img.shields.io/badge/Stack-Python_·_CustomTkinter_·_Nmap_·_TShark-0F172A?style=for-the-badge&labelColor=0F172A&logo=python&logoColor=22D3EE" alt="Tech stack"/>
+  <img src="https://img.shields.io/badge/Stack-Python_·_pywebview_·_Nmap_·_TShark-0F172A?style=for-the-badge&labelColor=0F172A&logo=python&logoColor=22D3EE" alt="Tech stack"/>
   <img src="https://img.shields.io/badge/License-Proprietary-0F172A?style=for-the-badge&labelColor=0F172A" alt="License"/>
 </div>
 
@@ -53,14 +53,14 @@ flowchart TB
 
 **Windows 10/11 (64-bit)**
 
-1. Download `NetGit-Setup-v5.1.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
+1. Download `NetGit-Setup-v5.2.0.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
    (or the portable `netgit.exe`).
 2. Run it, read the License Agreement and Privacy Policy, and choose **I accept the agreement**.
 3. Start NetGit from the Start Menu or Desktop shortcut and approve the Windows administrator (UAC) prompt.
 
-Installing 5.1.0 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
+Installing 5.2.0 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
 
-**Linux (x86-64, desktop; Qt platform libraries are bundled)**
+**Linux (x86-64, desktop; WebKit2GTK / GTK 3 via pywebview)**
 
 ```bash
 chmod +x netgit-linux-x86_64
@@ -259,7 +259,7 @@ Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer, then:
 ```powershell
 pip install -r requirements.txt
 python build.py              # dist\netgit.exe
-python build.py --installer  # also Output\NetGit-Setup-v5.1.0.exe
+python build.py --installer  # also Output\NetGit-Setup-v5.2.0.exe
 python build.py --icon-only  # assets\netgit.ico
 ```
 
@@ -281,8 +281,8 @@ existing one. Never change the installer's `AppId`.
 
 ```powershell
 python -m unittest              # engine and packaging checks
+python -m pytest -v             # full unit and pywebview UI/bridge tests
 python -m tests.windows_smoke   # real scan; Windows only
-QT_QPA_PLATFORM=offscreen python -m unittest   # Qt UI tests run headless
 ```
 
 Both GitHub workflows (**CI** and **Release**) run only when started by hand.
@@ -310,8 +310,8 @@ engine/nmap_tool.py       Nmap detection, execution and parsing
 engine/wireshark_tool.py  packet capture and plain-English analysis
 core/           diagnostics, watch mode, export, anonymizer, report comparison
 engine/         NetGit AI root-cause reasoning
-ui/             CustomTkinter interface (light theme)
-tests/          simulated-network scenarios and Windows smoke tests
+webui/          pywebview bridge, offline Charcoal/Violet HTML5/CSS3/Vanilla JS UI
+tests/          simulated-network scenarios, pywebview UI tests, Windows smoke tests
 ```
 
 ## License
@@ -320,5 +320,4 @@ Proprietary. See [LICENSE_AND_PRIVACY.txt](LICENSE_AND_PRIVACY.txt).
 
 ## Licensing of the interface
 
-The interface uses Qt 6 through PySide6 (Essentials), licensed under the **LGPLv3**, linked dynamically. See
-`THIRD_PARTY_NOTICES.txt` and the `licenses/` folder. NetGit uses no paid or GPL-only Qt components.
+The desktop interface uses **pywebview** (BSD-3-Clause) with bundled local HTML5, CSS3, and Vanilla JS assets, using Microsoft Edge WebView2 on Windows and GTK 3 / WebKit2GTK (LGPL) on Linux. See `THIRD_PARTY_NOTICES.txt` and the `licenses/` folder. NetGit uses zero paid Qt commercial licenses.
