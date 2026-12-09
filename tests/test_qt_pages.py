@@ -91,12 +91,14 @@ class Pages(unittest.TestCase):
         self.assertEqual(page.stack.currentIndex(), 1)
 
     def test_bot_is_transparent_and_respects_no_effects(self):
-        from qtui.bot import BotWidget
+        from qtui.bot import BotWidget, DEFAULT_GAZE
         os.environ["NETGIT_NO_EFFECTS"] = "1"
         try:
             still = BotWidget(120)
             still.show()
             self.assertFalse(still.animating)
+            still.look_at_local(still.rect().center())
+            self.assertEqual(still.gaze, DEFAULT_GAZE)
         finally:
             del os.environ["NETGIT_NO_EFFECTS"]
         moving = BotWidget(120)
@@ -108,6 +110,51 @@ class Pages(unittest.TestCase):
         self.assertEqual(image.pixelColor(2, 2).alpha(), 0)        # no square backdrop
         moving.hide()
         self.assertFalse(moving.animating)
+
+    def test_bot_tracks_cursor_and_blinks(self):
+        from PySide6.QtCore import QPointF
+        from qtui.bot import BotWidget
+        bot = BotWidget(140)
+        bot.show()
+        self.pump(seconds=0.08)
+        bot.look_at_local(QPointF(6.0, 50.0))
+        self.pump(seconds=0.25)
+        left_x = bot.gaze[0]
+        self.assertLess(left_x, -0.25)
+
+        bot.look_at_local(QPointF(134.0, 110.0))
+        self.pump(seconds=0.25)
+        right_x, down_y = bot.gaze
+        self.assertGreater(right_x, 0.25)
+        self.assertGreater(down_y, 0.0)
+
+        bot.trigger_blink()
+        peaks = []
+        for _ in range(10):
+            self.pump(seconds=0.035)
+            peaks.append(bot.blink)
+        self.assertGreater(max(peaks), 0.5)
+        self.pump(seconds=0.25)
+        self.assertLess(bot.blink, 0.2)
+        bot.hide()
+
+    def test_topology_page_and_anonymized_copy(self):
+        from core import profiles
+        from core.topology import extract_topology, format_topology_text
+        scan = self.window.pages["scan"]
+        scan.card.select(profiles.PRESETS["topology"][1])
+        self.scan()
+        self.window.show_page("topology")
+        page = self.window.pages["topology"]
+        self.pump(seconds=0.1)
+        self.assertGreater(page.hops_tree.topLevelItemCount(), 0)
+        self.assertGreater(page.neighbors_tree.topLevelItemCount(), 0)
+        anon_text = format_topology_text(extract_topology(self.window.report, anonymize=True))
+        raw_text = format_topology_text(extract_topology(self.window.report, anonymize=False))
+        self.assertIn("192.168.10.1", raw_text)
+        self.assertNotIn("192.168.10.", anon_text)
+        self.assertNotIn("AA-BB-CC", anon_text)
+        self.assertNotIn("ACC-PC-07", anon_text)
 
     def test_watch_page_runs_and_stops(self):
         page = self.window.pages["watch"]

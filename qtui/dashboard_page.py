@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QPushButton, QV
 from core.summary import metrics
 
 from . import theme as t
-from .glass import GlassCard
+from .glass import GlassCard, NeuWell
 from .page_base import Page
 from .results import Banner, Kpis, ResultCard, SectionLabel, wrap_label
 from .scan_page import ResultsList
@@ -20,7 +20,7 @@ class SummaryRail(GlassCard):
     """Result distribution, key metrics and the two follow-up actions."""
 
     def __init__(self, app, parent=None):
-        super().__init__(parent, radius=t.RADIUS_HERO, pad=14, fill_top="#FFFFFF", fill_bottom="#F4F7FE")
+        super().__init__(parent, radius=t.RADIUS_HERO, pad=14, fill_top="#FFFFFF", fill_bottom="#F4F7FC")
         self.app = app
         self.setFixedWidth(RAIL_WIDTH + 2 * t.SHADOW)
         col = QVBoxLayout(self)
@@ -38,8 +38,8 @@ class SummaryRail(GlassCard):
             bar.setRange(0, 1000)
             bar.setTextVisible(False)
             bar.setFixedHeight(8)
-            bar.setStyleSheet(f"QProgressBar {{ background:{t.ACCENT_SOFT}; border:none; border-radius:4px; }} "
-                              f"QProgressBar::chunk {{ background:{t.STATUS[name][1]}; border-radius:4px; }}")
+            bar.setStyleSheet(f"QProgressBar {{ background:{t.SUBTLE}; border:1px solid {t.BORDER}; border-radius:4px; }} "
+                              f"QProgressBar::chunk {{ background:{t.STATUS[name][1]}; border-radius:3px; }}")
             count = QLabel("0")
             count.setFixedWidth(26)
             count.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -52,13 +52,9 @@ class SummaryRail(GlassCard):
         col.addWidget(SectionLabel("Key metrics"))
         self.metric_labels: dict[str, QLabel] = {}
         for name in ("Latency", "DNS health", "Open ports", "TLS status"):
-            row = QHBoxLayout()
-            row.setContentsMargins(10, 4, 10, 4)
-            pill = QWidget()
-            pill.setObjectName("metric")
-            pill.setStyleSheet(f"QWidget#metric {{ background:{t.SUBTLE}; border-radius:12px; }}")
+            pill = NeuWell(radius=12, pad=0, fill_top="#EDF2FA", fill_bottom="#F6FAFE")
             inner = QHBoxLayout(pill)
-            inner.setContentsMargins(12, 5, 12, 5)
+            inner.setContentsMargins(12, 6, 12, 6)
             cap = QLabel(name)
             cap.setStyleSheet(f"color:{t.TEXT_2}; background:transparent;")
             value = QLabel("-")
@@ -97,12 +93,12 @@ class DashboardPage(Page):
         body.setSpacing(4)
         left = QVBoxLayout()
         left.setSpacing(4)
-        hero = GlassCard(radius=t.RADIUS_HERO, pad=14, fill_top="#F6F9FF", fill_bottom="#EAF1FE", elevation=6)
+        hero = GlassCard(radius=t.RADIUS_HERO, pad=14, fill_top="#FFFFFF", fill_bottom="#EEF4FE", elevation=6)
         row = QHBoxLayout(hero)
         row.setContentsMargins(0, 0, 0, 0)
         text = QVBoxLayout()
-        title = QLabel("AI Network Troubleshooting Assistant")
-        title.setFont(t.font(12, bold=True))
+        title = QLabel("NetGit")
+        title.setFont(t.font(13, bold=True))
         text.addWidget(title)
         text.addWidget(wrap_label("Checks cable to cloud: adapter, IP, gateway, firewall, services, uptime, DNS, proxy "
                                   "and VPN. Pick networking and security modules on the Scan page. Nothing changes "

@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass, field
 
-from core import latency, profiles
+from core import latency, profiles, topology
 from core.checks import ALL_CHECKS
 from core.models import CheckResult, Layer, ScanOptions, Status
 from core.scanner import Cancelled, Stage
@@ -50,6 +50,15 @@ def _latency_stage(engines: Engines) -> Stage:
         return latency.measure(ctx.runner, ctx.snapshot.gateway, engines.latency_samples,
                                engines.latency_interval, progress, cancel)
     return Stage("latency", "Live Latency & Jitter", Layer.IP, run)
+
+
+def _topology_stage() -> Stage:
+    def run(ctx, progress, cancel):
+        progress("Mapping local gateway, routes, and ARP neighbors", 0.35)
+        if cancel.is_set():
+            raise Cancelled
+        return topology.run_stage(ctx)
+    return Stage("topology_map", "Local Topology & Neighbor Map", Layer.IP, run)
 
 
 def _sweep_stage(engines: Engines, targets: list[str]) -> Stage:
@@ -110,6 +119,8 @@ def build_plan(modules, targets: Targets | None = None, options: ScanOptions | N
     # text belonging to an unticked module is ignored, so stale input never blocks a scan
     if "latency" in chosen:
         plan.stages.append(_latency_stage(engines))
+    if "topology" in chosen:
+        plan.stages.append(_topology_stage())
     if "sweep" in chosen:
         sweep = builtin_scanner.parse_sweep_targets(targets.sweep) if targets.sweep.strip() else []
         plan.stages.append(_sweep_stage(engines, sweep))

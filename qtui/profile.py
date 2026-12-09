@@ -1,14 +1,15 @@
-"""Scan Profile & Modules card: preset pills, module checkboxes and optional targets."""
+"""Scan Profile & Modules card: preset pills, split module groups (IT Support, Networking, Topology, Security), and optional targets."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout,
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout,
                                QWidget)
 
 from core import profiles
 
 from . import theme as t
-from .glass import GlassCard
+from .glass import GlassCard, NeuWell
 
 TARGET_FIELDS = (
     ("sweep", "LAN sweep subnet", "Blank = this PC's subnet"),
@@ -18,9 +19,16 @@ TARGET_FIELDS = (
     ("rdp", "RDP host (TCP 3389)", "Optional host or IP"),
 )
 
+GROUP_POSITIONS = {
+    "IT Support": (0, 0),
+    "Networking": (0, 1),
+    "Security": (1, 0),
+    "Topology": (1, 1),
+}
+
 
 def link(text: str) -> QPushButton:
-    b = QPushButton(text)
+    b = QPushButton(t.qt_text(text))
     b.setFlat(True)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setStyleSheet(f"QPushButton {{ border:none; background:transparent; color:{t.ACCENT}; font-weight:700; "
@@ -36,7 +44,7 @@ class ProfileCard(GlassCard):
         self.expanded, self.targets_open = True, False
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(6)
+        col.setSpacing(8)
         head = QHBoxLayout()
         title = QLabel("Scan Profile & Modules")
         title.setFont(t.font(11, bold=True))
@@ -52,7 +60,7 @@ class ProfileCard(GlassCard):
         pills.setSpacing(6)
         self.pills: dict[str, QPushButton] = {}
         for key, (label, _) in profiles.PRESETS.items():
-            b = QPushButton(label)
+            b = QPushButton(t.qt_text(label))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=key: self.apply_preset(k))
             pills.addWidget(b)
@@ -62,28 +70,37 @@ class ProfileCard(GlassCard):
 
         self.body = QWidget()
         grid = QGridLayout(self.body)
-        grid.setContentsMargins(0, 4, 0, 0)
-        grid.setHorizontalSpacing(20)
+        grid.setContentsMargins(0, 2, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
         self.boxes: dict[str, QCheckBox] = {}
-        for column, group in enumerate(profiles.GROUPS):
-            stack = QVBoxLayout()
+        self.sections: dict[str, NeuWell] = {}
+        for index, group in enumerate(profiles.GROUPS):
+            row, column = GROUP_POSITIONS.get(group, divmod(index, 2))
+            section = NeuWell(radius=12, pad=10, fill_top="#EDF2FA", fill_bottom="#F6FAFE")
+            stack = QVBoxLayout(section)
+            stack.setContentsMargins(0, 0, 0, 0)
             stack.setSpacing(4)
             cap = QLabel(group.upper())
             cap.setFont(t.font(7.5, bold=True))
-            cap.setStyleSheet(f"color:{t.MUTED}")
+            cap.setStyleSheet(f"color:{t.ACCENT_HOVER if group in ('Networking', 'Topology') else t.MUTED}; "
+                              "border:none; background:transparent;")
             stack.addWidget(cap)
             for module in (m for m in profiles.MODULES if m.group == group):
-                box = QCheckBox(module.label)
+                box = QCheckBox(t.qt_text(module.label))
+                box.setCursor(Qt.CursorShape.PointingHandCursor)
                 box.setChecked(module.key in profiles.IT_DEFAULT)
                 box.toggled.connect(self.refresh)
                 stack.addWidget(box)
                 self.boxes[module.key] = box
             stack.addStretch()
-            grid.addLayout(stack, 0, column)
+            grid.addWidget(section, row, column)
             grid.setColumnStretch(column, 1)
+            self.sections[group] = section
+
         self.targets_button = link("")
         self.targets_button.clicked.connect(lambda: self.set_targets(not self.targets_open))
-        grid.addWidget(self.targets_button, 1, 0, 1, 3, Qt.AlignmentFlag.AlignLeft)
+        grid.addWidget(self.targets_button, 2, 0, 1, 2, Qt.AlignmentFlag.AlignLeft)
         self.targets = QWidget()
         tg = QGridLayout(self.targets)
         tg.setContentsMargins(0, 0, 0, 0)
@@ -100,12 +117,26 @@ class ProfileCard(GlassCard):
             cell.addWidget(entry)
             tg.addLayout(cell, row, column)
             self.entries[name] = entry
-        grid.addWidget(self.targets, 2, 0, 1, 3)
+        grid.addWidget(self.targets, 3, 0, 1, 2)
         col.addWidget(self.body)
-        self.consent = QCheckBox("I am authorized to scan this network (required for the Port & LAN Sweep).")
-        self.consent.setStyleSheet(f"background:{t.WARN[0]}; color:{t.WARN[1]}; padding:6px 10px; border-radius:8px;")
+
+        self.consent_bar = QFrame()
+        self.consent_bar.setObjectName("consentBar")
+        self.consent_bar.setStyleSheet(
+            f"QFrame#consentBar {{ background:{t.WARN[0]}; border:1px solid #F5D06B; border-radius:10px; }}"
+        )
+        bar_layout = QHBoxLayout(self.consent_bar)
+        bar_layout.setContentsMargins(10, 5, 10, 5)
+        self.consent = QCheckBox(t.qt_text("I am authorized to scan this network (required for the Port & LAN Sweep)."))
+        self.consent.setCursor(Qt.CursorShape.PointingHandCursor)
+        pal = self.consent.palette()
+        pal.setColor(QPalette.ColorRole.WindowText, QColor(t.WARN[1]))
+        pal.setColor(QPalette.ColorRole.Text, QColor(t.WARN[1]))
+        self.consent.setPalette(pal)
         self.consent.toggled.connect(lambda _: self._show_consent())
-        col.addWidget(self.consent)
+        bar_layout.addWidget(self.consent)
+        col.addWidget(self.consent_bar)
+
         self.set_targets(False)
         self.set_expanded(True)
         self.refresh()
@@ -132,12 +163,7 @@ class ProfileCard(GlassCard):
         chosen = self.selected()
         active = profiles.preset_for(chosen)
         for key, b in self.pills.items():
-            on = key == active
-            b.setStyleSheet(
-                f"QPushButton {{ border-radius:14px; min-height:26px; padding:0 14px; "
-                f"background:{t.ACCENT if on else '#FFFFFF'}; color:{'#FFFFFF' if on else t.TEXT_2}; "
-                f"border:1px solid {t.ACCENT if on else t.BORDER_STRONG}; }}"
-                f"QPushButton:hover {{ background:{t.ACCENT_HOVER if on else t.HOVER}; }}")
+            b.setStyleSheet(t.pill_qss(checked=(key == active), min_height=26, radius=13, padding="0 13px"))
         name = profiles.PRESETS[active][0] if active else "Custom profile"
         checks = len(profiles.check_ids(chosen))
         engines = sum(1 for m in profiles.ordered(chosen) if m.stage)
@@ -149,7 +175,9 @@ class ProfileCard(GlassCard):
         self.changed.emit()
 
     def _show_consent(self):
-        self.consent.setVisible(self.boxes["sweep"].isChecked() and (self.expanded or not self.authorized))
+        show = self.boxes["sweep"].isChecked() and (self.expanded or not self.authorized)
+        self.consent_bar.setVisible(show)
+        self.consent.setVisible(show)
 
     def set_expanded(self, expanded: bool) -> None:
         self.expanded = expanded
@@ -161,7 +189,7 @@ class ProfileCard(GlassCard):
     def set_targets(self, opened: bool) -> None:
         self.targets_open = opened
         self.targets.setVisible(opened)
-        self.targets_button.setText(("▾" if opened else "▸") + "  Targets & options (optional)")
+        self.targets_button.setText(t.qt_text(("▾" if opened else "▸") + "  Targets & options (optional)"))
 
     def text(self, name: str) -> str:
         return self.entries[name].text().strip()

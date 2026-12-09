@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import getpass
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
@@ -12,13 +12,13 @@ from core import __version__, osinfo
 
 from . import assets
 from . import theme as t
-from .glass import GlassCard
+from .glass import GlassCard, NeuWell
 from .widgets import Badge, primary
 
 CHECK_LABEL = "Check for updates"
 NAV = [
     ("DIAGNOSTICS", [("dashboard", "Dashboard"), ("scan", "Full 360° Scan"),
-                     ("watch", "Watch Mode"), ("compare", "Compare PCs")]),
+                     ("topology", "Topology"), ("watch", "Watch Mode"), ("compare", "Compare PCs")]),
     ("ASSISTANT", [("assistant", "AI Assistant")]),
     ("TOOLS", [("nmap", "Nmap Scanner"), ("wireshark", "Wireshark / TShark"), ("connectors", "API Connectors")]),
     ("REPORTS", [("export", "Export & Reports")]),
@@ -59,17 +59,31 @@ class NavButton(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         on = self.isChecked()
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        if on or self._hover:
-            p.setBrush(QColor(t.ACCENT_SOFT if on else t.HOVER))
-            p.setPen(QColor(t.ACCENT_BORDER) if on else Qt.PenStyle.NoPen)
+        r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        if on:
+            grad = QLinearGradient(r.topLeft(), r.bottomRight())
+            grad.setColorAt(0, QColor("#EBF2FF"))
+            grad.setColorAt(1, QColor("#DCE8FE"))
+            p.setBrush(grad)
+            p.setPen(QPen(QColor("#93B8F8"), 1.0))
+            p.drawRoundedRect(r, t.RADIUS_PILL, t.RADIUS_PILL)
+            p.setPen(QPen(QColor(255, 255, 255, 220), 1.0))
+            p.drawLine(QPointF(r.left() + 8, r.top() + 1.2), QPointF(r.right() - 8, r.top() + 1.2))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(t.ACCENT))
+            p.drawRoundedRect(QRectF(r.left() + 4, r.top() + 7, 3.2, r.height() - 14), 1.6, 1.6)
+        elif self._hover:
+            p.setBrush(QColor(t.HOVER))
+            p.setPen(QPen(QColor(t.BORDER), 1.0))
             p.drawRoundedRect(r, t.RADIUS_PILL, t.RADIUS_PILL)
         color = t.ACCENT_HOVER if on else t.TEXT_2
-        p.drawPixmap(12, (self.height() - 18) // 2, assets.icon(self.key, color).pixmap(QSize(18, 18)))
+        p.drawPixmap(14, (self.height() - 18) // 2, assets.icon(self.key, color).pixmap(QSize(18, 18)))
         f = t.font(9.5, bold=on)
         p.setFont(f)
         p.setPen(QColor(color))
-        p.drawText(QRectF(40, 0, self.width() - 64, self.height()), Qt.AlignmentFlag.AlignVCenter, self.text())
+        text_rect = QRectF(42, 0, max(10, self.width() - (70 if on else 52)), self.height())
+        label = p.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, int(text_rect.width()))
+        p.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter, label)
         if on:
             p.setFont(t.font(13, bold=True))
             p.drawText(QRectF(self.width() - 26, 0, 16, self.height() - 2), Qt.AlignmentFlag.AlignCenter, "›")
@@ -83,7 +97,7 @@ class Sidebar(GlassCard):
     auto_updates_changed = Signal(bool)
 
     def __init__(self, auto_updates: bool, parent=None):
-        super().__init__(parent, radius=t.RADIUS_HERO, pad=12, fill_top="#F7F9FF", fill_bottom="#EEF2FD")
+        super().__init__(parent, radius=t.RADIUS_HERO, pad=12, fill_top="#FFFFFF", fill_bottom="#F4F7FB")
         self.setFixedWidth(240 + t.SHADOW * 2)
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
@@ -95,16 +109,10 @@ class Sidebar(GlassCard):
         mark.setFixedSize(38, 38)
         mark.setScaledContents(True)
         brand.addWidget(mark)
-        names = QVBoxLayout()
-        names.setSpacing(0)
         name = QLabel("NetGit")
-        name.setFont(t.font(12, bold=True))
-        sub = QLabel("Network Advisor")
-        sub.setFont(t.font(8.5))
-        sub.setStyleSheet(f"color:{t.MUTED}")
-        names.addWidget(name)
-        names.addWidget(sub)
-        brand.addLayout(names)
+        name.setFont(t.font(13.5, bold=True))
+        name.setStyleSheet(f"color:{t.TEXT};")
+        brand.addWidget(name)
         brand.addStretch()
         col.addLayout(brand)
         self.buttons: dict[str, NavButton] = {}
@@ -119,11 +127,9 @@ class Sidebar(GlassCard):
                 col.addWidget(button)
                 self.buttons[key] = button
         col.addStretch()
-        card = QFrame()
-        card.setStyleSheet(f"QFrame#util {{ background:#FFFFFF; border:1px solid {t.BORDER}; border-radius:14px; }}")
-        card.setObjectName("util")
+        card = NeuWell(radius=14, pad=10, fill_top="#ECF2FA", fill_bottom="#F6F9FE")
         inner = QVBoxLayout(card)
-        inner.setContentsMargins(10, 8, 10, 8)
+        inner.setContentsMargins(0, 0, 0, 0)
         inner.setSpacing(2)
         top = QHBoxLayout()
         self.version_badge = Badge(f"v{__version__}", t.INFO)
@@ -143,7 +149,11 @@ class Sidebar(GlassCard):
         self.auto_updates = QCheckBox("Check at startup")
         self.auto_updates.setChecked(auto_updates)
         self.auto_updates.setFont(t.font(8.5))
-        self.auto_updates.setStyleSheet(f"color:{t.MUTED}; border:none;")
+        self.auto_updates.setCursor(Qt.CursorShape.PointingHandCursor)
+        pal = self.auto_updates.palette()
+        pal.setColor(QPalette.ColorRole.WindowText, QColor(t.MUTED))
+        pal.setColor(QPalette.ColorRole.Text, QColor(t.MUTED))
+        self.auto_updates.setPalette(pal)
         self.auto_updates.toggled.connect(self.auto_updates_changed)
         inner.addWidget(self.auto_updates)
         col.addWidget(card)
@@ -162,20 +172,18 @@ class Sidebar(GlassCard):
             button.setChecked(name == key)
 
 
-class Pill(QFrame):
+class Pill(NeuWell):
     def __init__(self, label: str, parent=None):
-        super().__init__(parent)
-        self.setObjectName("pill")
-        self.setStyleSheet(f"QFrame#pill {{ background:#FFFFFF; border:1px solid {t.BORDER}; border-radius:14px; }}")
+        super().__init__(parent, radius=13, pad=0, fill_top="#EDF2FA", fill_bottom="#F7FAFE")
         col = QVBoxLayout(self)
         col.setContentsMargins(12, 5, 12, 6)
         col.setSpacing(0)
         cap = QLabel(label)
         cap.setFont(t.font(7))
-        cap.setStyleSheet(f"color:{t.MUTED}; border:none; font-weight:600;")
+        cap.setStyleSheet(f"color:{t.MUTED}; border:none; background:transparent; font-weight:600;")
         self.value = QLabel("Detecting…")
         self.value.setFont(t.font(9.5, bold=True))
-        self.value.setStyleSheet("border:none;")
+        self.value.setStyleSheet("border:none; background:transparent;")
         self.value.setMinimumWidth(10)
         col.addWidget(cap)
         col.addWidget(self.value)
@@ -193,7 +201,7 @@ class Header(GlassCard):
     search_changed = Signal(str)
 
     def __init__(self, elevated: bool | None, parent=None):
-        super().__init__(parent, radius=t.RADIUS_HERO, pad=10, fill_top="#FFFFFF", fill_bottom="#F5F8FE")
+        super().__init__(parent, radius=t.RADIUS_HERO, pad=10, fill_top="#FFFFFF", fill_bottom="#F4F8FE")
         self.user = user_name()
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)

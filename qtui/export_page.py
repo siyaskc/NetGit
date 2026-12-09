@@ -25,8 +25,9 @@ def preview_box() -> QPlainTextEdit:
     box.setReadOnly(True)
     box.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
     box.setFont(t.font(9.5, mono=True))
-    box.setStyleSheet(f"QPlainTextEdit {{ background:#FFFFFF; border:1px solid {t.BORDER_STRONG}; border-radius:12px; "
-                      f"padding:8px; selection-background-color:{t.ACCENT}; selection-color:white; }}")
+    box.setStyleSheet(f"QPlainTextEdit {{ background:#F7FAFE; color:{t.TEXT}; border:1px solid {t.BORDER_STRONG}; "
+                      f"border-top:1.4px solid #BACAE0; border-radius:12px; padding:8px; "
+                      f"selection-background-color:{t.ACCENT}; selection-color:white; }}")
     return box
 
 
@@ -40,6 +41,7 @@ class ExportPage(Page):
         col = QVBoxLayout(panel)
         col.setContentsMargins(0, 0, 0, 0)
         self.anonymize = QCheckBox("Anonymize sensitive data (host, user, domain, Wi-Fi name, IPs, MACs)")
+        self.anonymize.setCursor(Qt.CursorShape.PointingHandCursor)
         self.anonymize.setChecked(True)
         self.anonymize.toggled.connect(lambda _: self.refresh())
         col.addWidget(self.anonymize)

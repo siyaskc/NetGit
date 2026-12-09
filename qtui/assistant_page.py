@@ -4,7 +4,7 @@ from __future__ import annotations
 import html
 import itertools
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QScrollArea, QStackedWidget, QTextEdit, QVBoxLayout, QWidget)
 
@@ -45,12 +45,12 @@ def segmented(names, on_pick) -> tuple[QWidget, dict[str, QPushButton]]:
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(6)
     buttons = {}
+    qss = t.segmented_qss(min_height=25, radius=13, padding="0 14px")
     for name in names:
-        b = QPushButton(name)
+        b = QPushButton(t.qt_text(name))
         b.setCheckable(True)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setStyleSheet(f"QPushButton {{ border-radius:13px; min-height:24px; padding:0 14px; }} "
-                        f"QPushButton:checked {{ background:{t.ACCENT}; color:white; border-color:{t.ACCENT}; }}")
+        b.setStyleSheet(qss)
         b.clicked.connect(lambda _=False, n=name: on_pick(n))
         row.addWidget(b)
         buttons[name] = b
@@ -59,7 +59,7 @@ def segmented(names, on_pick) -> tuple[QWidget, dict[str, QPushButton]]:
 
 
 class AssistantPage(Page):
-    title = "NetGit AI Assistant"
+    title = "AI Assistant"
     subtitle = "Ask about your network and the latest scan. Offline by default: nothing leaves this PC."
 
     def __init__(self, app, key=""):
@@ -86,7 +86,13 @@ class AssistantPage(Page):
         self.note(WELCOME)
         if self.store.warning:
             self.note(self.store.warning)
+        self.setMouseTracking(True)
         self.refresh()
+
+    def mouseMoveEvent(self, event):
+        if hasattr(self, "bot"):
+            self.bot.look_at_global(event.globalPosition())
+        super().mouseMoveEvent(event)
 
     # -- layout
     def _chat(self) -> QWidget:
@@ -111,10 +117,14 @@ class AssistantPage(Page):
         self.transcript.setReadOnly(True)
         self.transcript.setFrameShape(QFrame.Shape.NoFrame)
         self.transcript.setStyleSheet("QTextEdit { background: transparent; }")
+        self.transcript.setMouseTracking(True)
+        self.transcript.viewport().setMouseTracking(True)
+        self.transcript.viewport().installEventFilter(self)
         inner.addWidget(self.transcript)
         row.addWidget(card, 1)
         side = QVBoxLayout()
         self.bot = BotWidget(128)
+        self.bot.clicked.connect(lambda: self.input.setFocus())
         side.addWidget(self.bot, 0, Qt.AlignmentFlag.AlignHCenter)
         hello = QLabel("NetGit Bot")
         hello.setFont(t.font(9.5, bold=True))
@@ -195,6 +205,7 @@ class AssistantPage(Page):
                 ("ai_cloud", "Enable Cloud AI (off by default)"),
                 ("restore", "Show real values in answers (placeholders are swapped back on this PC only)")), 5):
             box = QCheckBox(label)
+            box.setCursor(Qt.CursorShape.PointingHandCursor)
             box.setChecked(name == "restore")
             self.toggles[name] = box
             grid.addWidget(box, row, 0, 1, 2)
@@ -218,6 +229,11 @@ class AssistantPage(Page):
         col.addStretch()
         scroll.setWidget(holder)
         return scroll
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.MouseMove and hasattr(self, "bot"):
+            self.bot.look_at_global(event.globalPosition())
+        return super().eventFilter(watched, event)
 
     @staticmethod
     def _row(grid, row, label, widget) -> None:

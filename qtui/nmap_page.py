@@ -18,8 +18,8 @@ from .page_base import Page
 from .results import wrap_label
 from .widgets import primary, set_clipboard, thin_bar
 
-TREE_QSS = (f"QTreeWidget {{ background:#FFFFFF; border:1px solid {t.BORDER_STRONG}; border-radius:12px; "
-            f"alternate-background-color:{t.BG}; }} QTreeWidget::item {{ min-height:26px; }} "
+TREE_QSS = (f"QTreeWidget {{ background:#FFFFFF; color:{t.TEXT}; border:1px solid {t.BORDER_STRONG}; border-radius:12px; "
+            f"alternate-background-color:{t.BG}; }} QTreeWidget::item {{ min-height:26px; padding:2px 4px; }} "
             f"QTreeWidget::item:selected {{ background:{t.ACCENT_SOFT}; color:{t.ACCENT_HOVER}; }} "
             f"QHeaderView::section {{ background:{t.SUBTLE}; color:{t.TEXT_2}; border:none; padding:6px 8px; "
             f"font-weight:600; }}")
@@ -81,6 +81,7 @@ class NmapPage(Page):
         f.addLayout(top)
         mid = QHBoxLayout()
         self.authorized = QCheckBox("I am authorized to scan these targets")
+        self.authorized.setCursor(Qt.CursorShape.PointingHandCursor)
         mid.addWidget(self.authorized)
         self.description = wrap_label("", 9, t.MUTED)
         mid.addWidget(self.description, 1)
@@ -114,6 +115,7 @@ class NmapPage(Page):
         actions = QHBoxLayout()
         actions.addStretch()
         self.anonymize = QCheckBox("Anonymize exports")
+        self.anonymize.setCursor(Qt.CursorShape.PointingHandCursor)
         self.anonymize.setChecked(True)
         self.copy_button = QPushButton("Copy Table (CSV)")
         self.copy_button.clicked.connect(self.copy_csv)

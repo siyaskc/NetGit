@@ -6,7 +6,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from . import theme as t
-from .glass import GlassCard
+from .glass import GlassCard, NeuWell
 from .widgets import Badge
 
 KPI = (("PASS", "PASS"), ("WARN", "WARN"), ("FAIL", "FAIL"), ("INFO", "INFO"), ("SKIP", "SKIPPED"))
@@ -40,9 +40,7 @@ def copy_button(text_to_copy: str, label: str = "Copy Fix Command") -> QPushButt
 
 
 def command_box(command: str, caption: str = "Command  ·  review before running; NetGit never runs it") -> QFrame:
-    box = QFrame()
-    box.setObjectName("cmd")
-    box.setStyleSheet(f"QFrame#cmd {{ background:{t.SUBTLE}; border:none; border-radius:8px; }}")
+    box = NeuWell(radius=10, pad=0, fill_top="#EBF1F9", fill_bottom="#F5F8FD")
     col = QVBoxLayout(box)
     col.setContentsMargins(12, 8, 12, 10)
     col.setSpacing(4)
@@ -145,7 +143,7 @@ class Banner(GlassCard):
     """AI Root-Cause Summary."""
 
     def __init__(self, analysis, show_steps: bool = True, partial: bool = False, parent=None):
-        super().__init__(parent, radius=t.RADIUS, pad=14, fill_top="#F0F6FF", fill_bottom="#E6F0FE", elevation=6)
+        super().__init__(parent, radius=t.RADIUS, pad=14, fill_top="#F4F8FF", fill_bottom="#E9F1FE", elevation=6)
         self.analysis = analysis
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)

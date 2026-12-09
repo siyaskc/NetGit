@@ -115,8 +115,8 @@ def thin_bar(parent=None):
     bar.setRange(0, 1000)
     bar.setTextVisible(False)
     bar.setFixedHeight(8)
-    bar.setStyleSheet(f"QProgressBar {{ background:{t.ACCENT_SOFT}; border:none; border-radius:4px; }} "
-                      f"QProgressBar::chunk {{ background:{t.ACCENT}; border-radius:4px; }}")
+    bar.setStyleSheet(f"QProgressBar {{ background:{t.SUBTLE}; border:1px solid {t.BORDER}; border-radius:4px; }} "
+                      f"QProgressBar::chunk {{ background:{t.ACCENT}; border-radius:3px; }}")
     return bar
 
 

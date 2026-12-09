@@ -25,7 +25,7 @@ from .pages import PAGE_SPECS
 from .shell import CHECK_LABEL, Header, Sidebar
 from .verify_dialog import UpdateBanner
 
-TITLE = "NetGit — Network Diagnostic & AI Troubleshooting Advisor"
+TITLE = "NetGit"
 
 
 class Bridge(QObject):
@@ -302,7 +302,7 @@ class NetGitWindow(QMainWindow):
         self.pages["scan"].scan_finished(
             f"{state} in {report.duration_s} s  \u00b7  {counts['PASS']} pass, {counts['WARN']} warn, "
             f"{counts['FAIL']} fail, {counts['SKIP']} skipped")
-        for page in self.pages.built("scan", "dashboard", "export", "connectors"):
+        for page in self.pages.built("scan", "dashboard", "topology", "export", "connectors"):
             page.on_report()
         if self.automation:
             self.pages["connectors"].scan_completed(report, analysis)

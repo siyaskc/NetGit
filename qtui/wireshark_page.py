@@ -5,7 +5,7 @@ import shutil
 import threading
 import time
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout)
 
 from engine import wireshark_tool as ws
@@ -77,6 +77,7 @@ class WiresharkPage(Page):
             top.addWidget(w)
         f.addLayout(top)
         self.authorized = QCheckBox("I am authorized to capture traffic on this network")
+        self.authorized.setCursor(Qt.CursorShape.PointingHandCursor)
         f.addWidget(self.authorized)
         self.description = wrap_label("", 9, t.MUTED)
         f.addWidget(self.description)

@@ -1,4 +1,5 @@
 import json
+import sys
 import unittest
 
 from core import linux_net, netutil, osinfo
@@ -204,6 +205,7 @@ class FullScan(unittest.TestCase):
 
 
 class RunnerSafety(unittest.TestCase):
+    @unittest.skipIf(sys.platform != "linux", "Linux only")
     def test_exe_lookup_never_uses_path(self):
         self.assertIsNone(linux_exe("definitely-not-a-real-tool"))
         self.assertEqual(linux_exe("/bin/ls"), "/bin/ls")
