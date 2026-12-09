@@ -106,3 +106,20 @@ class ProgressRing(QWidget):
         p.drawText(QRectF(0, self.height() * 0.53, self.width(), self.height() * 0.16),
                    Qt.AlignmentFlag.AlignCenter, self.caption)
         p.end()
+
+
+def thin_bar(parent=None):
+    """Slim determinate progress bar (0..1000)."""
+    from PySide6.QtWidgets import QProgressBar
+    bar = QProgressBar(parent)
+    bar.setRange(0, 1000)
+    bar.setTextVisible(False)
+    bar.setFixedHeight(8)
+    bar.setStyleSheet(f"QProgressBar {{ background:{t.ACCENT_SOFT}; border:none; border-radius:4px; }} "
+                      f"QProgressBar::chunk {{ background:{t.ACCENT}; border-radius:4px; }}")
+    return bar
+
+
+def set_clipboard(text: str) -> None:
+    from PySide6.QtGui import QGuiApplication
+    QGuiApplication.clipboard().setText(text)

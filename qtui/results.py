@@ -55,7 +55,8 @@ class ResultCard(GlassCard):
     """One check: status badge, title and summary; click to expand details, advice and the fix command."""
     toggled = Signal(bool)
 
-    def __init__(self, result, expanded: bool = False, parent=None):
+    def __init__(self, result, expanded: bool = False, copy_label: str = "Copy Fix Command", caption: str = "",
+                 footer: str = "", parent=None):
         super().__init__(parent, radius=14, pad=10, elevation=5)
         self.result = result
         col = QVBoxLayout(self)
@@ -80,7 +81,7 @@ class ResultCard(GlassCard):
         text.addWidget(wrap_label(result.summary, 9.5, t.TEXT_2))
         row.addLayout(text, 1)
         if result.fix_command:
-            row.addWidget(copy_button(result.fix_command), 0, Qt.AlignmentFlag.AlignTop)
+            row.addWidget(copy_button(result.fix_command, copy_label), 0, Qt.AlignmentFlag.AlignTop)
         col.addWidget(self.head)
         self.body = QWidget()
         inner = QVBoxLayout(self.body)

@@ -16,12 +16,14 @@ from core.snapshot import Snapshot
 from engine import analyze
 from engine.scan_plan import Engines
 from core.updater import check_for_update
+from engine.external import open_unelevated
 
 from . import assets
 from . import theme as t
 from .glass import Backdrop
 from .pages import PAGE_SPECS
 from .shell import CHECK_LABEL, Header, Sidebar
+from .verify_dialog import UpdateBanner
 
 TITLE = "NetGit — Network Diagnostic & AI Troubleshooting Advisor"
 
@@ -128,7 +130,9 @@ class NetGitWindow(QMainWindow):
         self.pages = Pages(self.stack, self)
         right = QVBoxLayout()
         right.setSpacing(0)
+        self.banner = UpdateBanner(self.open_release, self.open_verify)
         right.addWidget(self.header)
+        right.addWidget(self.banner)
         right.addWidget(self.stack, 1)
         grid.addWidget(self.sidebar, 0, 0)
         grid.addLayout(right, 0, 1)
@@ -221,6 +225,8 @@ class NetGitWindow(QMainWindow):
     def _on_update(self, manual, update, error):
         self._checking = False
         self.update_info = update
+        if update:
+            self.banner.show_update(update)
         button = self.sidebar.update_button
         if manual or not button.isEnabled():
             button.setText("Update available" if update else "Check failed. Retry" if error else "You're up to date")
@@ -228,7 +234,19 @@ class NetGitWindow(QMainWindow):
             QTimer.singleShot(6000, lambda: button.setText(CHECK_LABEL))
 
     def open_verify(self, update=None):
-        """Replaced by the real dialog in a later milestone."""
+        """The checksum dialog: hashes a downloaded file here and compares it with the published values."""
+        from .verify_dialog import VerifyDialog
+        existing = getattr(self, "verify_dialog", None)
+        if existing is not None and existing.isVisible():
+            existing.raise_()
+            return existing
+        self.verify_dialog = VerifyDialog(self, self.http, update or getattr(self.banner, "update_info", None))
+        self.verify_dialog.show()
+        return self.verify_dialog
+
+    def open_release(self, update):
+        if update:
+            open_unelevated(update.url)
 
     def _set_update_check(self, enabled: bool):
         try:
@@ -286,12 +304,32 @@ class NetGitWindow(QMainWindow):
             f"{counts['FAIL']} fail, {counts['SKIP']} skipped")
         for page in self.pages.built("scan", "dashboard", "export", "connectors"):
             page.on_report()
+        if self.automation:
+            self.pages["connectors"].scan_completed(report, analysis)
 
     def _on_error(self, message):
         self._scan_ended()
         self.pages["scan"].scan_finished(f"Scan failed: {message}", failed=True)
 
+    def _on_ai(self, job, kind, value):
+        self.pages["assistant"].deliver(job, kind, value)
+
+    def _on_nmap(self, job, kind, value):
+        self.pages["nmap"].deliver(job, kind, value)
+
+    def _on_capture(self, job, kind, value):
+        self.pages["wireshark"].deliver(job, kind, value)
+
+    def _on_connector(self, section, kind, value):
+        self.pages["connectors"].deliver(section, kind, value)
+
+    def _on_watch(self, monitor, data):
+        self.pages["watch"].sample(monitor, data)
+
     def closeEvent(self, event):
         self._closing = True
         self.scanner.cancel()
+        for name in ("watch", "nmap", "wireshark", "connectors", "assistant"):
+            for page in self.pages.built(name):         # pages that were never opened have nothing to stop
+                getattr(page, "shutdown", lambda: None)()
         super().closeEvent(event)
