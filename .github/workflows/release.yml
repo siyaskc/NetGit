@@ -97,7 +97,7 @@ jobs:
         run: |
           sudo apt-get update
           WEBKIT_PKG=$(apt-cache show gir1.2-webkit2-4.1 >/dev/null 2>&1 && echo gir1.2-webkit2-4.1 || echo gir1.2-webkit2-4.0)
-          sudo apt-get install -y xvfb iproute2 iputils-ping gir1.2-gtk-3.0 "$WEBKIT_PKG" libgirepository1.0-dev libcairo2-dev pkg-config gcc
+          sudo apt-get install -y xvfb dbus-x11 gsettings-desktop-schemas iproute2 iputils-ping gir1.2-gtk-3.0 "$WEBKIT_PKG" libgirepository1.0-dev libcairo2-dev libegl1 libgl1 libgl1-mesa-dri pkg-config gcc
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Unit tests
@@ -108,7 +108,7 @@ jobs:
         timeout-minutes: 6
         run: |
           chmod +x dist/netgit-linux-x86_64
-          NETGIT_DEBUG=1 xvfb-run -a dist/netgit-linux-x86_64 --self-test
+          NETGIT_DEBUG=1 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- dist/netgit-linux-x86_64 --self-test
           echo "Packaged app self-test passed"
       - name: Upload Linux binary
         uses: actions/upload-artifact@v4

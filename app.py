@@ -13,6 +13,26 @@ import threading
 OK, STARTUP_FAILED, TIMED_OUT, UI_ERROR, COLLECTOR_ERROR, EXPORT_ERROR = 0, 2, 3, 4, 5, 6
 
 
+def _attach_webkit_debug_hooks(window, debug_log) -> None:
+    """In Linux debug self-tests, surface WebKit load/process errors on stderr cleanly."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        if not window.events.before_show.wait(10):
+            debug_log("window.events.before_show timed out")
+            return
+        from webview.platforms import gtk as gtk_backend
+        view = gtk_backend.BrowserView.instances.get(window.uid)
+        wv = getattr(view, "webview", None) if view else None
+        if wv is None:
+            debug_log("BrowserView.webview not found")
+            return
+        wv.connect("load-failed", lambda _w, evt, uri, err: debug_log(f"webkit load-failed ({evt}) uri={uri}: {err}"))
+        wv.connect("web-process-terminated", lambda _w, reason: debug_log(f"webkit web-process-terminated: {reason}"))
+    except Exception as exc:
+        debug_log(f"could not attach webkit debug hooks: {exc}")
+
+
 def self_test(timeout: float = 150) -> int:
     """Proves a packaged build can open its pywebview window, navigate all views, scan, and export.
 
@@ -20,8 +40,14 @@ def self_test(timeout: float = 150) -> int:
     """
     errors: list = []
     state: dict = {"exported": False, "nav_ok": False, "report": None, "analysis": None}
+    debug = bool(os.environ.get("NETGIT_DEBUG"))
+
+    def debug_log(msg: str) -> None:
+        if debug:
+            print(f"[self-test] {msg}", file=sys.stderr, flush=True)
+
     try:
-        import webview
+        os.environ["NETGIT_SELF_TEST"] = "1"
         from core import osinfo
         from core.profiles import BY_KEY
         from webui.app import TITLE, _configure_linux_env, _select_icon
@@ -29,6 +55,10 @@ def self_test(timeout: float = 150) -> int:
         from webui.paths import index_url
 
         _configure_linux_env()
+        import webview
+        if debug:
+            webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = False
+
         done_event = threading.Event()
         holder: dict = {}
 
@@ -45,9 +75,11 @@ def self_test(timeout: float = 150) -> int:
 
         bridge = NetGitBridge(automation=False, on_event=on_event)
         holder["bridge"] = bridge
+        url = index_url()
+        debug_log(f"creating window url={url}")
         window = webview.create_window(
             TITLE,
-            url=index_url(),
+            url=url,
             js_api=bridge,
             width=1200,
             height=800,
@@ -57,7 +89,15 @@ def self_test(timeout: float = 150) -> int:
 
         def verify_worker():
             try:
-                if not window.events.loaded.wait(25):
+                _attach_webkit_debug_hooks(window, debug_log)
+                if not window.events.loaded.wait(30):
+                    debug_log(
+                        f"events: initialized={window.events.initialized.is_set()} "
+                        f"before_show={window.events.before_show.is_set()} "
+                        f"shown={window.events.shown.is_set()} "
+                        f"before_load={window.events.before_load.is_set()} "
+                        f"loaded={window.events.loaded.is_set()}"
+                    )
                     errors.append(RuntimeError("WebView failed to load UI"))
                     return
                 # Run every module except Port & LAN Sweep (never sweep a CI host network)
@@ -94,17 +134,18 @@ def self_test(timeout: float = 150) -> int:
         webview.start(
             verify_worker,
             gui="gtk" if osinfo.IS_LINUX else None,
+            debug=debug,
             private_mode=True,
             icon=_select_icon(),
         )
     except Exception:
-        if os.environ.get("NETGIT_DEBUG"):
+        if debug:
             import traceback
             traceback.print_exc()
         return STARTUP_FAILED
 
     if errors or not state["nav_ok"]:
-        if os.environ.get("NETGIT_DEBUG") and errors:
+        if debug and errors:
             import traceback
             traceback.print_exception(type(errors[0]), errors[0], errors[0].__traceback__)
         return UI_ERROR
