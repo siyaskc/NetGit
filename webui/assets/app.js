@@ -1,0 +1,1686 @@
+/* NetGit v5.2.0 Desktop Client (100% local offline JS wired to pywebview js_api) */
+(() => {
+  'use strict';
+
+  const NAV_STRUCTURE = [
+    {
+      group: 'DIAGNOSTICS',
+      items: [
+        { id: 'dashboard', label: 'Dashboard' },
+        { id: 'scan', label: 'Full 360° Scan', badgeKey: 'scanCount' },
+        { id: 'topology', label: 'Topology' },
+        { id: 'watch', label: 'Watch Mode' },
+        { id: 'compare', label: 'Compare PCs' },
+      ],
+    },
+    {
+      group: 'ASSISTANT',
+      items: [
+        { id: 'assistant', label: 'AI Assistant', badgeKey: 'aiMode' },
+      ],
+    },
+    {
+      group: 'TOOLS',
+      items: [
+        { id: 'nmap', label: 'Nmap Scanner' },
+        { id: 'wireshark', label: 'Wireshark / TShark' },
+        { id: 'connectors', label: 'API Connectors' },
+      ],
+    },
+    {
+      group: 'REPORTS',
+      items: [
+        { id: 'export', label: 'Export & Reports' },
+      ],
+    },
+  ];
+
+  const RING_CIRC = 2 * Math.PI * 27;
+
+  const state = {
+    app: null,
+    currentView: 'dashboard',
+    selectedModules: new Set(),
+    scanning: false,
+    scanFilter: 'all',
+    searchQuery: '',
+    watchRunning: false,
+    watchFilter: 'all',
+    watchEvents: [],
+    aiMode: 'offline',
+    expandedCards: new Set(),
+    streamedResults: [],
+    nmapLoaded: false,
+    wsLoaded: false,
+    wsDuration: 10,
+    verifyFilePath: '',
+    reducedMotion: false,
+  };
+
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+  const $ = (id) => document.getElementById(id);
+
+  function api() {
+    return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
+  }
+
+  function esc(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function statusClass(status) {
+    const s = String(status || '').toUpperCase();
+    if (s === 'PASS') return 'pill-pass';
+    if (s === 'WARN') return 'pill-warn';
+    if (s === 'FAIL') return 'pill-fail';
+    return 'pill-info';
+  }
+
+  function formatDuration(sec) {
+    const n = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(n / 60);
+    const s = n % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function isReducedMotion() {
+    return state.reducedMotion || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  async function copyText(text, label = 'Copied to clipboard.') {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast(label);
+    } catch (_e) {
+      showToast('Clipboard copy failed.');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Navigation & Global Search
+  // ---------------------------------------------------------------------------
+  function renderNavigation() {
+    const container = $('sidebar-nav');
+    if (!container) return;
+    const totalChecks = state.app ? state.app.modules.reduce((acc, m) => acc + (m.checks || 0), 0) : 23;
+    container.innerHTML = NAV_STRUCTURE.map((sec) => `
+      <div>
+        <div class="nav-group-label">${sec.group}</div>
+        <div style="display:flex; flex-direction:column; gap:4px;">
+          ${sec.items.map((item) => {
+            let badge = '';
+            if (item.badgeKey === 'scanCount') badge = String(totalChecks || 23);
+            if (item.badgeKey === 'aiMode') badge = state.aiMode === 'cloud' ? 'CLOUD' : 'LOCAL';
+            const active = item.id === state.currentView;
+            return `
+              <button type="button" data-view="${item.id}" class="nav-btn ${active ? 'active' : ''}">
+                <span class="nav-btn-left">
+                  <span class="nav-dot"></span>
+                  <span class="nav-text">${item.label}</span>
+                </span>
+                ${badge ? `<span class="nav-badge mono">${badge}</span>` : ''}
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `).join('');
+
+    container.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => navigateTo(btn.dataset.view));
+    });
+  }
+
+  function navigateTo(viewId) {
+    state.currentView = viewId;
+    document.querySelectorAll('.page-section').forEach((el) => {
+      el.classList.toggle('active', el.id === `view-${viewId}`);
+    });
+    renderNavigation();
+    $('sidebar').classList.remove('mobile-open');
+    $('workspace').scrollTop = 0;
+
+    if (viewId === 'topology') refreshTopology(false);
+    if (viewId === 'nmap' && !state.nmapLoaded) initNmap();
+    if (viewId === 'wireshark' && !state.wsLoaded) initWireshark();
+    if (viewId === 'export') refreshExportPreview();
+    if (viewId === 'watch' && !$('watch-targets-input').value.trim()) populateWatchDefaults();
+  }
+
+  window.__netgitNavigate = navigateTo;
+
+  // ---------------------------------------------------------------------------
+  // Context & Dashboard Rendering
+  // ---------------------------------------------------------------------------
+  function applySnapshot(snap) {
+    if (!snap) return;
+    $('ctx-host').textContent = snap.hostname || 'This PC';
+    $('ctx-os').textContent = snap.os || 'Unknown OS';
+    $('ctx-adapter').textContent = snap.adapter || 'No active adapter';
+    $('ctx-ip').textContent = snap.local_ip || '-';
+    const adminPill = $('ctx-admin');
+    if (snap.is_admin) {
+      adminPill.textContent = 'ADMIN';
+      adminPill.className = 'admin-pill';
+    } else {
+      adminPill.textContent = state.app && state.app.platform === 'Linux' ? 'STANDARD' : 'STANDARD';
+      adminPill.className = 'admin-pill std';
+    }
+
+    // Dashboard tiles
+    const online = Boolean(snap.local_ip && snap.local_ip !== '-');
+    const epPill = $('dash-endpoint-pill');
+    epPill.textContent = online ? 'ONLINE' : 'LIMITED';
+    epPill.className = `status-pill ${online ? 'pill-pass' : 'pill-warn'}`;
+    $('dash-ip').textContent = snap.local_ip || '–';
+    const subParts = [snap.hostname, snap.adapter, snap.mtu ? `MTU ${snap.mtu}` : ''].filter(Boolean);
+    $('dash-endpoint-sub').textContent = subParts.join(' • ') || 'Ready';
+    $('dash-gw-ip').textContent = snap.gateway || 'No gateway';
+
+    if (!$('nmap-target-inp').value.trim() && snap.subnet && snap.local_ip) {
+      // let nmap_detect populate canonical default
+    }
+  }
+
+  function renderDashboardReport(bundle) {
+    const dashDomains = $('dash-domains');
+    const groups = (state.app && state.app.groups) || ['IT Support', 'Networking', 'Topology', 'Security'];
+    const domains = (bundle && bundle.domains) || {};
+
+    dashDomains.innerHTML = groups.map((g) => {
+      const d = domains[g] || { percent: 0, label: '–' };
+      return `
+        <div>
+          <div style="display:flex; justify-content:space-between; font-size:11.5px; margin-bottom:4px;">
+            <span>${esc(g)}</span>
+            <span class="mono" style="color:var(--violet-soft);">${esc(d.label)}</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill-violet" style="width:${d.percent || 0}%;"></div></div>
+        </div>
+      `;
+    }).join('');
+
+    if (!bundle) {
+      $('dash-bars').innerHTML = Array.from({ length: 10 }, () => '<div class="v-bar dim" style="height:28%;"></div>').join('');
+      return;
+    }
+
+    const counts = bundle.counts || {};
+    const analysis = bundle.analysis;
+    const verdict = analysis ? String(analysis.verdict || 'done').toUpperCase() : 'COMPLETE';
+    const vPill = $('dash-verdict-pill');
+    vPill.textContent = verdict;
+    vPill.className = `status-pill ${counts.FAIL ? 'pill-fail' : counts.WARN ? 'pill-warn' : 'pill-pass'}`;
+    $('dash-scan-val').textContent = `${counts.PASS || 0} pass · ${counts.WARN || 0} warn · ${counts.FAIL || 0} fail`;
+    $('dash-scan-sub').textContent = `Completed in ${bundle.duration_s} s${bundle.cancelled ? ' (partial)' : ''}`;
+
+    const metrics = bundle.metrics || {};
+    $('dash-dns-val').textContent = `DNS: ${metrics['DNS health'] || '–'}`;
+    const lat = bundle.latency || {};
+    const gwText = lat.gateway_ms != null ? `Gateway ${lat.gateway_ms} ms` : 'Gateway –';
+    $('dash-gw-sub').textContent = `${gwText} • TLS ${metrics['TLS status'] || '–'} • Ports ${metrics['Open ports'] || '0'}`;
+
+    // Card A bars (from measured latencies or result statuses)
+    const samples = (lat.samples && lat.samples.length ? lat.samples : []);
+    const barsEl = $('dash-bars');
+    if (samples.length) {
+      const peak = Math.max(...samples, 10);
+      barsEl.innerHTML = samples.slice(0, 12).map((ms) => {
+        const h = Math.max(16, Math.min(96, Math.round((ms / peak) * 90)));
+        return `<div class="v-bar" title="${ms} ms" style="height:${h}%;"></div>`;
+      }).join('');
+      $('dash-pulse-val').textContent = `${samples[samples.length - 1]} ms`;
+      $('dash-pulse-pill').textContent = `${samples.length} HOPS/SAMPLES`;
+    } else {
+      const list = (bundle.results || []).slice(0, 12);
+      barsEl.innerHTML = (list.length ? list : Array(8).fill(null)).map((r) => {
+        if (!r) return '<div class="v-bar dim" style="height:24%;"></div>';
+        if (r.status === 'FAIL') return `<div class="v-bar drop" title="${esc(r.title)}: FAIL" style="height:92%;"></div>`;
+        if (r.status === 'WARN') return `<div class="v-bar" title="${esc(r.title)}: WARN" style="height:68%;"></div>`;
+        if (r.status === 'SKIP') return `<div class="v-bar dim" title="${esc(r.title)}: SKIP" style="height:26%;"></div>`;
+        return `<div class="v-bar" title="${esc(r.title)}: PASS" style="height:82%;"></div>`;
+      }).join('');
+      $('dash-pulse-val').textContent = `${(bundle.results || []).length} Checks`;
+      $('dash-pulse-pill').textContent = counts.FAIL ? 'ATTENTION' : 'HEALTHY';
+    }
+
+    // Card B Latency wave SVG
+    $('dash-lat-val').textContent = lat.avg_ms != null ? `${lat.avg_ms} ms avg` : (metrics.Latency || '–');
+    $('dash-jitter-val').textContent = lat.jitter_ms != null ? `Jitter ${lat.jitter_ms} ms` : (lat.gateway_loss != null ? `Loss ${lat.gateway_loss}%` : 'Jitter –');
+    updateWaveSvg(samples);
+
+    // Analysis summary + top findings
+    const box = $('dash-analysis-box');
+    if (analysis) {
+      const stepsHtml = (analysis.steps || []).slice(0, 4).map((s, i) => `<div style="margin-top:4px;">${i + 1}. ${esc(s)}</div>`).join('');
+      box.innerHTML = `<div style="font-weight:600; color:#FFFFFF;">${esc(analysis.summary)}</div>${stepsHtml}`;
+    }
+
+    const interesting = (bundle.results || []).filter((r) => r.status === 'FAIL' || r.status === 'WARN').slice(0, 4);
+    const topEl = $('dash-top-findings');
+    if (!interesting.length) {
+      topEl.innerHTML = `<div class="skeuo-well" style="padding:10px 12px; font-size:12px; color:var(--pass-color);">No warnings or failures reported across ${bundle.results.length} executed check(s).</div>`;
+    } else {
+      topEl.innerHTML = interesting.map((r) => `
+        <div class="skeuo-well" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <div style="min-width:0;">
+            <span class="status-pill ${statusClass(r.status)}" style="margin-right:8px;">${esc(r.status)}</span>
+            <strong style="font-size:12.5px; color:#FFFFFF;">${esc(r.title)}</strong>
+            <div style="font-size:11.5px; color:var(--text-secondary); margin-top:3px;">${esc(r.summary)}</div>
+          </div>
+          <button type="button" class="btn-skeuo" style="padding:5px 10px; font-size:11px;" data-goto="scan">Inspect</button>
+        </div>
+      `).join('');
+      topEl.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => navigateTo(b.dataset.goto)));
+    }
+  }
+
+  function updateWaveSvg(values) {
+    const line = $('dash-wave-line');
+    const area = $('dash-wave-area');
+    const dot = $('dash-wave-dot');
+    if (!line || !area || !dot) return;
+    if (!values || values.length < 2) {
+      line.setAttribute('d', 'M0,72 Q140,68 280,72');
+      area.setAttribute('d', 'M0,72 Q140,68 280,72 L280,90 L0,90 Z');
+      dot.setAttribute('cx', '275');
+      dot.setAttribute('cy', '72');
+      return;
+    }
+    const maxV = Math.max(...values, 10);
+    const pts = values.map((v, idx) => {
+      const x = Math.round((idx / (values.length - 1)) * 280);
+      const y = Math.round(76 - (v / maxV) * 56);
+      return [x, y];
+    });
+    const d = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x},${y}`).join(' ');
+    line.setAttribute('d', d);
+    area.setAttribute('d', `${d} L280,90 L0,90 Z`);
+    const last = pts[pts.length - 1];
+    dot.setAttribute('cx', String(last[0]));
+    dot.setAttribute('cy', String(last[1]));
+  }
+
+  // ---------------------------------------------------------------------------
+  // View 2: Full 360° Scan
+  // ---------------------------------------------------------------------------
+  function renderProfilePills() {
+    const holder = $('profile-pills');
+    if (!holder || !state.app) return;
+    const wanted = state.selectedModules;
+    holder.innerHTML = state.app.presets.map((p) => {
+      const active = p.modules.length === wanted.size && p.modules.every((k) => wanted.has(k));
+      return `<button type="button" data-prof="${esc(p.key)}" class="prof-btn ${active ? 'btn-violet' : 'btn-skeuo'}">${esc(p.label)}</button>`;
+    }).join('');
+
+    holder.querySelectorAll('.prof-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = state.app.presets.find((x) => x.key === btn.dataset.prof);
+        if (!preset) return;
+        state.selectedModules = new Set(preset.modules);
+        renderProfilePills();
+        renderModulesGrid();
+        refreshPlanCounters();
+      });
+    });
+  }
+
+  function renderModulesGrid() {
+    const grid = $('modules-grid');
+    if (!grid || !state.app) return;
+    const q = state.searchQuery.trim().toLowerCase();
+
+    grid.innerHTML = state.app.groups.map((group) => {
+      const mods = state.app.modules.filter(
+        (m) => m.group === group && (!q || m.label.toLowerCase().includes(q) || group.toLowerCase().includes(q))
+      );
+      return `
+        <div class="skeuo-well" style="padding:14px 16px; display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:7px;">
+            <span style="font-size:11px; font-weight:700; letter-spacing:0.06em; color:var(--violet-soft);">${esc(group.toUpperCase())}</span>
+            <span class="mono" style="font-size:10.5px; color:var(--text-secondary);">${mods.length} mod</span>
+          </div>
+          ${mods.length ? mods.map((m) => `
+            <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 6px; border-radius:9px; cursor:pointer;">
+              <span style="display:flex; align-items:center; gap:9px; min-width:0;">
+                <input type="checkbox" data-mid="${esc(m.key)}" ${state.selectedModules.has(m.key) ? 'checked' : ''} class="netgit-cb mod-cb" />
+                <span style="font-size:12px; color:var(--text-primary);">${esc(m.label)}</span>
+              </span>
+              <span class="mono" style="font-size:10.5px; color:var(--text-muted);">${m.checks}${m.has_stage ? '+e' : 'c'}</span>
+            </label>
+          `).join('') : '<div style="font-size:11.5px; color:var(--text-muted); padding:4px;">No modules match filter.</div>'}
+        </div>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.mod-cb').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) state.selectedModules.add(cb.dataset.mid);
+        else state.selectedModules.delete(cb.dataset.mid);
+        renderProfilePills();
+        refreshPlanCounters();
+      });
+    });
+  }
+
+  async function refreshPlanCounters() {
+    const a = api();
+    const sel = Array.from(state.selectedModules);
+    if (!a) return;
+    try {
+      const counts = await a.count_plan(sel, gatherScanTargets());
+      $('mod-counter-label').textContent = `${counts.modules} of ${counts.total_modules}`;
+      $('chk-counter-label').textContent = String(counts.checks + (counts.stages || 0));
+    } catch (_e) {
+      $('mod-counter-label').textContent = `${sel.length} of 11`;
+    }
+  }
+
+  function gatherScanTargets() {
+    return {
+      sweep: ($('opt-sweep').value || '').trim(),
+      tls: ($('opt-tls').value || '').trim(),
+      sites: ($('opt-sites').value || '').trim(),
+      smb_host: ($('opt-smb').value || '').trim(),
+      rdp_host: ($('opt-rdp').value || '').trim(),
+    };
+  }
+
+  function updateScanRing(pct, sub, head, pass, warn, fail, done, total, elapsedSec) {
+    const clamped = Math.max(0, Math.min(100, pct));
+    $('scan-ring').style.strokeDashoffset = String(RING_CIRC - (clamped / 100) * RING_CIRC);
+    $('scan-bar').style.width = `${clamped}%`;
+    $('scan-pct').textContent = `${Math.round(clamped)}%`;
+    $('scan-sub').textContent = sub;
+    $('scan-headline').textContent = head;
+    $('scan-time').textContent = formatDuration(elapsedSec);
+    $('scan-tally').textContent = `${done} / ${total} checks`;
+    $('cnt-pass').textContent = `${pass} pass`;
+    $('cnt-warn').textContent = `${warn} warn`;
+    $('cnt-fail').textContent = `${fail} fail`;
+  }
+
+  async function startFullScan() {
+    if (state.scanning) return;
+    const a = api();
+    if (!a) return;
+    const params = {
+      modules: Array.from(state.selectedModules),
+      targets: gatherScanTargets(),
+      sweep_authorized: $('scan-auth-cb').checked,
+    };
+    const res = await a.start_scan(params);
+    if (!res.ok) {
+      showToast(res.error || 'Cannot start scan.');
+      if (res.needs_consent) {
+        const banner = $('scan-consent-label');
+        banner.classList.add('flash');
+        setTimeout(() => banner.classList.remove('flash'), 2200);
+      }
+      return;
+    }
+    state.scanning = true;
+    state.streamedResults = [];
+    state.expandedCards.clear();
+    $('scan-root-banner').style.display = 'none';
+    $('run-scan-btn').disabled = true;
+    $('topbar-scan-btn').disabled = true;
+    $('cancel-scan-btn').disabled = false;
+    updateScanRing(2, 'running', 'Starting Layer 1–7 checks…', 0, 0, 0, 0, res.total || 0, 0);
+    renderFindings();
+  }
+
+  function renderFindings() {
+    const box = $('findings-container');
+    if (!box) return;
+    const list = (state.app && state.app.report && !state.scanning)
+      ? state.app.report.results
+      : state.streamedResults;
+    const q = state.searchQuery.trim().toLowerCase();
+    const f = state.scanFilter;
+
+    const filtered = list.filter((r) => {
+      if (f === 'issues' && r.status !== 'FAIL' && r.status !== 'WARN') return false;
+      if (f === 'PASS' && r.status !== 'PASS') return false;
+      if (f === 'SKIP' && r.status !== 'SKIP' && r.status !== 'INFO') return false;
+      if (!q) return true;
+      return (
+        String(r.title || '').toLowerCase().includes(q) ||
+        String(r.summary || '').toLowerCase().includes(q) ||
+        String(r.layer || '').toLowerCase().includes(q)
+      );
+    });
+
+    if (!filtered.length) {
+      box.innerHTML = `<div class="skeuo-well" style="padding:14px; font-size:12px; color:var(--text-secondary);">
+        ${list.length ? 'No checks match the active filter or search.' : 'Run a scan to inspect diagnostic check results.'}
+      </div>`;
+      return;
+    }
+
+    box.innerHTML = filtered.map((r, idx) => {
+      const key = r.check_id || `idx_${idx}`;
+      const isOpen = state.expandedCards.has(key);
+      const detailsHtml = (r.details || []).map((d) => `<div style="margin-top:4px; color:var(--text-secondary);">• ${esc(d)}</div>`).join('');
+      const recHtml = r.recommendation
+        ? `<div style="margin-top:8px; color:var(--text-primary);"><strong style="color:var(--violet-soft);">Recommendation:</strong> ${esc(r.recommendation)}</div>`
+        : '';
+      const cmdHtml = r.fix_command
+        ? `<div class="skeuo-well cmd-box mono" style="margin-top:8px;">
+             <span>${esc(r.fix_command)}</span>
+             <button type="button" class="btn-skeuo copy-cmd-btn" data-cmd="${esc(r.fix_command)}" style="padding:4px 9px; font-size:10.5px;">Copy Command</button>
+           </div>`
+        : '';
+
+      return `
+        <div class="skeuo-card skeuo-interactive" style="overflow:hidden;">
+          <button type="button" data-fkey="${esc(key)}" class="f-toggle" style="width:100%; background:none; border:none; color:inherit; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; gap:12px; text-align:left; cursor:pointer;">
+            <div style="min-width:0;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="font-size:13px; font-weight:700; color:#FFFFFF;">${esc(r.title)}</span>
+                <span class="status-pill ${statusClass(r.status)}">${esc(r.status)}</span>
+                <span class="mono" style="font-size:10.5px; color:var(--text-muted);">${esc(r.layer)}</span>
+              </div>
+              <div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">${esc(r.summary)}</div>
+            </div>
+            <span style="font-size:11px; color:var(--text-secondary);">${isOpen ? '▲' : '▼'}</span>
+          </button>
+          <div style="display:${isOpen ? 'block' : 'none'}; padding:10px 18px 14px; border-top:1px solid rgba(255,255,255,0.05); font-size:12px;">
+            ${detailsHtml}${recHtml}${cmdHtml}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    box.querySelectorAll('.f-toggle').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.fkey;
+        if (state.expandedCards.has(key)) state.expandedCards.delete(key);
+        else state.expandedCards.add(key);
+        renderFindings();
+      });
+    });
+
+    box.querySelectorAll('.copy-cmd-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        copyText(btn.dataset.cmd, 'Fix command copied.');
+      });
+    });
+  }
+
+  function renderRootBanner(bundle) {
+    const banner = $('scan-root-banner');
+    if (!banner || !bundle || !bundle.analysis) {
+      if (banner) banner.style.display = 'none';
+      return;
+    }
+    const a = bundle.analysis;
+    const primary = a.primary;
+    const steps = (a.steps || []).map((s, i) => `<div>${i + 1}. ${esc(s)}</div>`).join('');
+    const cmd = primary && primary.fix_command ? `
+      <div class="skeuo-well cmd-box mono">
+        <span>${esc(primary.fix_command)}</span>
+        <button type="button" id="banner-copy-cmd" class="btn-skeuo" style="padding:4px 9px; font-size:10.5px;">Copy Command</button>
+      </div>` : '';
+
+    banner.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <span class="status-pill pill-violet">AI ROOT-CAUSE SUMMARY • ${esc(String(a.verdict || '').toUpperCase())}</span>
+        <button type="button" class="btn-skeuo" id="banner-ask-ai" style="padding:5px 10px; font-size:11px;">Ask AI Assistant</button>
+      </div>
+      <div style="font-size:13px; color:#FFFFFF; font-weight:600; line-height:1.45;">${esc(a.summary)}</div>
+      ${steps ? `<div style="font-size:12px; color:var(--text-secondary); display:flex; flex-direction:column; gap:4px;">${steps}</div>` : ''}
+      ${cmd}
+    `;
+    banner.style.display = 'flex';
+    $('banner-ask-ai').addEventListener('click', () => navigateTo('assistant'));
+    if ($('banner-copy-cmd')) {
+      $('banner-copy-cmd').addEventListener('click', () => copyText(primary.fix_command, 'Command copied.'));
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // View 3: Topology
+  // ---------------------------------------------------------------------------
+  async function refreshTopology(forceSnapshot = false) {
+    const a = api();
+    if (!a) return;
+    const anon = $('topo-anon-cb').checked;
+    const res = await a.get_topology(anon, forceSnapshot);
+    if (!res.ok || !res.topology) return;
+    renderTopologyData(res.topology);
+  }
+
+  function renderTopologyData(t) {
+    const vlanLabel = t.vlan ? `VLAN ${t.vlan}` : 'VLAN N/A';
+    $('topo-badge').textContent = `${t.subnet || 'No subnet'} • ${vlanLabel}`;
+    $('topo-mtu-badge').textContent = `${t.adapter || 'Adapter'} • ${t.hops.length} hop(s)`;
+    $('topo-neigh-badge').textContent = `${t.neighbors.length} neighbor(s)`;
+
+    const inetTxt = t.internet_ok === true ? 'Reachable' : t.internet_ok === false ? 'Unreachable' : 'Not tested';
+    const inetColor = t.internet_ok === true ? 'var(--pass-color)' : t.internet_ok === false ? 'var(--fail-color)' : 'var(--violet-soft)';
+    const dnsStr = (t.dns_servers || []).slice(0, 2).join(', ') || 'No DNS';
+
+    $('topo-flow').innerHTML = `
+      <div class="skeuo-well topo-node">
+        <div style="font-size:10px; color:var(--violet-soft); font-weight:700;">ENDPOINT</div>
+        <div style="font-size:13px; font-weight:700; color:#FFFFFF; margin-top:4px;">${esc(t.hostname || 'This PC')}</div>
+        <div class="mono" style="font-size:11px; color:var(--text-secondary); margin-top:3px;">${esc(t.local_ip || '–')}</div>
+      </div>
+      <div class="skeuo-well topo-node">
+        <div style="font-size:10px; color:var(--text-secondary); font-weight:700;">INTERFACE</div>
+        <div style="font-size:13px; font-weight:700; color:#FFFFFF; margin-top:4px;">${esc(t.adapter || 'None')}</div>
+        <div class="mono" style="font-size:11px; color:var(--pass-color); margin-top:3px;">${esc(vlanLabel)}</div>
+      </div>
+      <div class="skeuo-well topo-node">
+        <div style="font-size:10px; color:var(--text-secondary); font-weight:700;">GATEWAY</div>
+        <div style="font-size:13px; font-weight:700; color:#FFFFFF; margin-top:4px;">Default Router</div>
+        <div class="mono" style="font-size:11px; color:var(--text-primary); margin-top:3px;">${esc(t.gateway || '–')}</div>
+      </div>
+      <div class="skeuo-well topo-node">
+        <div style="font-size:10px; color:var(--text-secondary); font-weight:700;">TRANSIT PATH</div>
+        <div style="font-size:13px; font-weight:700; color:#FFFFFF; margin-top:4px;">${t.hops.length} Hop(s)</div>
+        <div class="mono" style="font-size:11px; color:var(--text-secondary); margin-top:3px;">${t.routes.length} Route(s)</div>
+      </div>
+      <div class="skeuo-well topo-node">
+        <div style="font-size:10px; color:var(--violet-soft); font-weight:700;">INTERNET / DNS</div>
+        <div style="font-size:12.5px; font-weight:700; color:#FFFFFF; margin-top:4px;">${esc(dnsStr)}</div>
+        <div class="mono" style="font-size:11px; color:${inetColor}; margin-top:3px;">${esc(inetTxt)}</div>
+      </div>
+    `;
+
+    const hopsEl = $('topo-hops-list');
+    if (t.hops && t.hops.length) {
+      hopsEl.innerHTML = t.hops.map((h) => {
+        const ms = h.avg_ms != null ? `${h.avg_ms} ms` : 'timeout / *';
+        const clr = h.avg_ms == null ? 'var(--text-muted)' : h.avg_ms > 80 ? 'var(--warn-color)' : 'var(--pass-color)';
+        return `
+          <div class="skeuo-well" style="padding:10px 12px; display:flex; justify-content:space-between; font-size:12px;">
+            <span>Hop ${esc(h.hop)}</span>
+            <span class="mono" style="color:${clr};">${esc(h.ip || '*')} (${esc(ms)})</span>
+          </div>
+        `;
+      }).join('');
+    } else if (t.routes && t.routes.length) {
+      hopsEl.innerHTML = t.routes.slice(0, 8).map((r) => `
+        <div class="skeuo-well" style="padding:10px 12px; display:flex; justify-content:space-between; font-size:12px;">
+          <span class="mono">${esc(r.prefix || 'route')}</span>
+          <span class="mono" style="color:var(--violet-soft);">via ${esc(r.next_hop || 'on-link')}</span>
+        </div>
+      `).join('');
+    } else {
+      hopsEl.innerHTML = '<div class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">Run a Full 360° Scan with Networking / Topology modules to populate hop trace.</div>';
+    }
+
+    const neighEl = $('topo-neighbors-list');
+    if (t.neighbors && t.neighbors.length) {
+      neighEl.innerHTML = t.neighbors.map((n) => `
+        <div class="skeuo-well" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; font-size:12px; gap:8px;">
+          <span class="mono" style="color:#FFFFFF;">${esc(n.ip)}</span>
+          <span class="mono" style="color:var(--text-secondary);">${esc(n.mac)}</span>
+          <span class="status-pill ${n.role.includes('gateway') || n.role.includes('Gateway') ? 'pill-violet' : 'pill-info'}">${esc(n.role)}</span>
+        </div>
+      `).join('');
+    } else {
+      neighEl.innerHTML = '<div class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">No ARP neighbors collected yet.</div>';
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // View 4: Watch Mode
+  // ---------------------------------------------------------------------------
+  async function populateWatchDefaults() {
+    const a = api();
+    if (!a) return;
+    const list = await a.default_watch_targets();
+    $('watch-targets-input').value = (list || []).join(', ');
+  }
+
+  function renderWatchSample(data) {
+    const cardsEl = $('watch-cards');
+    const verdictEl = $('watch-verdict');
+    if (data.verdict) {
+      verdictEl.textContent = data.verdict;
+      verdictEl.style.color = data.verdict_level === 'fail' ? 'var(--fail-color)'
+        : data.verdict_level === 'warn' ? 'var(--warn-color)' : 'var(--pass-color)';
+    }
+    if (data.stats) {
+      cardsEl.innerHTML = data.stats.map((s) => {
+        const badgeCls = s.latency == null ? 'pill-fail' : s.latency > 100 ? 'pill-warn' : 'pill-pass';
+        const badgeText = s.latency == null ? 'LOST' : `${s.latency} ms`;
+        const recent = (s.recent || []).slice(-24);
+        const peak = Math.max(...recent.filter((v) => v != null), 20);
+        const bars = recent.map((v) => v == null
+          ? '<div class="v-bar drop" style="height:90%;"></div>'
+          : `<div class="v-bar" style="height:${Math.max(12, Math.min(95, Math.round((v / peak) * 90)))}%;"></div>`
+        ).join('');
+        return `
+          <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="mono" style="font-size:13px; font-weight:700; color:#FFFFFF;">${esc(s.target)}</span>
+              <span class="status-pill ${badgeCls}">${esc(badgeText)}</span>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; font-size:11px;">
+              <div><div style="color:var(--text-muted);">Sent</div><div class="mono">${esc(s.sent)}</div></div>
+              <div><div style="color:var(--text-muted);">Loss</div><div class="mono">${esc(s.loss)}%</div></div>
+              <div><div style="color:var(--text-muted);">Drops</div><div class="mono">${esc(s.drops)}</div></div>
+              <div><div style="color:var(--text-muted);">Avg</div><div class="mono">${s.avg != null ? `${s.avg} ms` : '–'}</div></div>
+              <div><div style="color:var(--text-muted);">Jitter</div><div class="mono">${s.jitter != null ? `${s.jitter} ms` : '–'}</div></div>
+              <div><div style="color:var(--text-muted);">Min/Max</div><div class="mono">${s.min != null ? `${s.min}/${s.max}` : '–'}</div></div>
+            </div>
+            <div class="skeuo-well violet-bars" style="height:54px; padding:6px 8px;">${bars || '<div class="v-bar dim" style="height:20%;"></div>'}</div>
+          </div>
+        `;
+      }).join('');
+    }
+    if (data.event) {
+      const ts = new Date().toTimeString().slice(0, 8);
+      state.watchEvents.unshift({ ts, ...data.event });
+      if (state.watchEvents.length > 200) state.watchEvents.pop();
+      renderWatchLog();
+    }
+  }
+
+  function renderWatchLog() {
+    const box = $('watch-log');
+    if (!box) return;
+    const rows = state.watchEvents.filter((e) => state.watchFilter === 'all' || e.level !== 'pass');
+    if (!rows.length) {
+      box.innerHTML = '<div style="color:var(--text-secondary);">No matching watch events yet.</div>';
+      return;
+    }
+    box.innerHTML = rows.slice(0, 100).map((r) => {
+      const clr = r.level === 'fail' ? 'var(--fail-color)' : r.level === 'warn' ? 'var(--warn-color)' : 'var(--violet-soft)';
+      return `<div><span style="color:${clr};">[${esc(r.ts)}]</span> ${esc(r.text)}</div>`;
+    }).join('');
+  }
+
+  // ---------------------------------------------------------------------------
+  // View 5: Compare PCs
+  // ---------------------------------------------------------------------------
+  function renderCompareResult(res) {
+    if (!res) return;
+    if (res.error) {
+      showToast(res.error);
+      return;
+    }
+    const renderSide = (el, info) => {
+      if (!info) return;
+      el.innerHTML = `
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          <div style="font-weight:700; color:#FFFFFF;">${esc(info.label)}</div>
+          <div style="display:flex; justify-content:space-between;"><span style="color:var(--text-secondary);">Host / OS</span><span class="mono">${esc(info.hostname)} · ${esc(info.os)}</span></div>
+          <div style="display:flex; justify-content:space-between;"><span style="color:var(--text-secondary);">Adapter</span><span class="mono">${esc(info.adapter)} (${esc(info.local_ip)})</span></div>
+          <div style="display:flex; justify-content:space-between;"><span style="color:var(--text-secondary);">Gateway / DNS</span><span class="mono">${esc(info.gateway)} / ${esc(info.dns)}</span></div>
+          <div style="display:flex; justify-content:space-between;"><span style="color:var(--text-secondary);">TLS / Counts</span><span class="mono">${esc(info.tls)} · P:${info.counts.PASS || 0} W:${info.counts.WARN || 0} F:${info.counts.FAIL || 0}</span></div>
+        </div>
+      `;
+    };
+    renderSide($('cmp-left-box'), res.left);
+    renderSide($('cmp-right-box'), res.right);
+    $('cmp-message').textContent = res.message || '';
+
+    const wrap = $('cmp-table-wrap');
+    if (!res.differences || !res.differences.length) {
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr><th>Area</th><th>Check / Setting</th><th>Baseline</th><th>Target</th></tr>
+        </thead>
+        <tbody>
+          ${res.differences.map((d) => `
+            <tr>
+              <td><span class="status-pill ${d.important ? 'pill-fail' : 'pill-violet'}">${d.important ? 'KEY' : 'DIFF'}</span></td>
+              <td><strong>${esc(d.title)}</strong> <span style="color:var(--text-secondary);">(${esc(d.item)})</span></td>
+              <td class="mono">${esc(d.left)}</td>
+              <td class="mono" style="color:var(--violet-soft);">${esc(d.right)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+  }
+
+  // ---------------------------------------------------------------------------
+  // View 6: AI Assistant & Interactive Violet Bot
+  // ---------------------------------------------------------------------------
+  function initBotAnimation() {
+    const pupilL = $('bot-pupil-l');
+    const pupilR = $('bot-pupil-r');
+    const glintL = $('bot-glint-l');
+    const glintR = $('bot-glint-r');
+    const lidL = $('bot-lid-l');
+    const lidR = $('bot-lid-r');
+    const botStage = $('bot-stage');
+    const headGroup = $('bot-head-group');
+    const motionLabel = $('bot-motion-label');
+
+    if (isReducedMotion()) {
+      motionLabel.textContent = 'Reduced motion active';
+      return;
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      if (state.currentView !== 'assistant' || isReducedMotion()) return;
+      const r = botStage.getBoundingClientRect();
+      if (!r.width) return;
+      const dx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / 200));
+      const dy = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / 200));
+      const pxL = 63 + dx * 4;
+      const pxR = 97 + dx * 4;
+      const py = 72 + dy * 4.2;
+      pupilL.setAttribute('cx', String(pxL));
+      pupilL.setAttribute('cy', String(py));
+      pupilR.setAttribute('cx', String(pxR));
+      pupilR.setAttribute('cy', String(py));
+      glintL.setAttribute('cx', String(pxL - 2));
+      glintL.setAttribute('cy', String(py - 2));
+      glintR.setAttribute('cx', String(pxR - 2));
+      glintR.setAttribute('cy', String(py - 2));
+      headGroup.setAttribute('transform', `translate(${(dx * 1.8).toFixed(1)}, ${(dy * 1.4).toFixed(1)})`);
+    });
+
+    function blinkBot() {
+      if (isReducedMotion()) return;
+      lidL.style.display = 'block';
+      lidR.style.display = 'block';
+      setTimeout(() => {
+        lidL.style.display = 'none';
+        lidR.style.display = 'none';
+      }, 145);
+    }
+
+    setInterval(() => {
+      if (state.currentView === 'assistant') blinkBot();
+    }, 3400);
+
+    botStage.addEventListener('click', blinkBot);
+  }
+
+  function appendAiMessage(role, speaker, text, extraNote = '') {
+    const log = $('ai-log');
+    const msg = document.createElement('div');
+    if (role === 'you') {
+      msg.style.cssText = 'background:rgba(147,51,234,0.20); border:1px solid rgba(168,85,247,0.38); padding:9px 12px; border-radius:14px; align-self:flex-end; max-width:82%; white-space:pre-wrap;';
+      msg.textContent = text;
+    } else if (role === 'error') {
+      msg.style.cssText = 'background:var(--fail-bg); border:1px solid var(--fail-border); color:var(--fail-color); padding:10px 12px; border-radius:14px; max-width:90%; white-space:pre-wrap;';
+      msg.textContent = text;
+    } else {
+      msg.style.cssText = 'background:var(--surface-card); border:1px solid rgba(255,255,255,0.06); padding:10px 12px; border-radius:14px; max-width:92%;';
+      msg.innerHTML = `<div style="font-size:11px; color:var(--violet-soft); font-weight:700; margin-bottom:4px;">${esc(speaker)}</div>` +
+        `<div style="white-space:pre-wrap; line-height:1.45;">${esc(text)}</div>` +
+        (extraNote ? `<div class="mono" style="margin-top:6px; font-size:10.5px; color:var(--text-secondary);">${esc(extraNote)}</div>` : '');
+    }
+    log.appendChild(msg);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function renderAiPrompts() {
+    const holder = $('ai-chips');
+    const prompts = ['What is wrong?', 'Why is the network slow?', 'Check DNS and firewall status'];
+    if (state.app && state.app.report) {
+      const bad = (state.app.report.results || []).filter((r) => r.status === 'FAIL' || r.status === 'WARN').slice(0, 2);
+      bad.forEach((b) => prompts.unshift(`Explain: ${b.title}`));
+    }
+    holder.innerHTML = prompts.slice(0, 4).map((q) =>
+      `<button type="button" class="btn-skeuo ai-chip" data-q="${esc(q)}" style="padding:5px 10px; font-size:11px;">${esc(q)}</button>`
+    ).join('');
+    holder.querySelectorAll('.ai-chip').forEach((c) => {
+      c.addEventListener('click', () => askAi(c.dataset.q));
+    });
+  }
+
+  async function askAi(question) {
+    const q = (question || '').trim();
+    if (!q) return;
+    const a = api();
+    if (!a) return;
+    appendAiMessage('you', 'You', q);
+    const res = await a.ai_ask(q, state.aiMode);
+    if (!res.ok) {
+      appendAiMessage('error', 'Error', res.error || 'Unable to answer.');
+      if (res.needs_setup) showAiTab('settings');
+      return;
+    }
+    if (res.pending) {
+      $('ai-send-btn').disabled = true;
+      showToast('Sending redacted prompt to Cloud AI…');
+      return;
+    }
+    appendAiMessage('bot', res.speaker || 'NetGit (offline)', res.text, res.redactions || '');
+  }
+
+  function showAiTab(tab) {
+    const isChat = tab === 'chat';
+    $('ai-chat-panel').style.display = isChat ? 'grid' : 'none';
+    $('ai-settings-panel').style.display = isChat ? 'none' : 'flex';
+    $('ai-tab-chat').className = isChat ? 'btn-violet' : 'btn-skeuo';
+    $('ai-tab-settings').className = isChat ? 'btn-skeuo' : 'btn-violet';
+  }
+
+  function hydrateAiSettings(aiState) {
+    if (!aiState) return;
+    $('ai-privacy-notice').textContent = aiState.privacy_notice || '';
+    const sel = $('ai-provider-sel');
+    sel.innerHTML = Object.entries(aiState.providers || {}).map(([k, v]) =>
+      `<option value="${esc(k)}">${esc(v.label)}</option>`
+    ).join('');
+    const s = aiState.settings || {};
+    sel.value = s.ai_provider || 'gemini';
+    $('ai-model-inp').value = s.ai_model || '';
+    $('ai-endpoint-inp').value = s.ai_endpoint || '';
+    $('ai-key-inp').value = '';
+    $('ai-key-inp').placeholder = s.has_key ? 'Saved (encrypted). Type to replace.' : 'Paste your own API key';
+    $('ai-notice-cb').checked = Boolean(s.ai_notice_ack);
+    $('ai-enable-cb').checked = Boolean(s.ai_cloud);
+  }
+
+  // ---------------------------------------------------------------------------
+  // View 7: Nmap Scanner
+  // ---------------------------------------------------------------------------
+  async function initNmap() {
+    const a = api();
+    if (!a) return;
+    const res = await a.nmap_detect();
+    state.nmapLoaded = true;
+    $('nmap-guide').style.display = res.installed ? 'none' : 'flex';
+    $('nmap-install-cmd').textContent = res.install_command || '';
+    if (!res.installed) {
+      $('nmap-guide').dataset.url = res.download_url || '';
+    }
+    const sel = $('nmap-profile-sel');
+    sel.innerHTML = (res.profiles || []).map((p) => `<option value="${esc(p.key)}" data-desc="${esc(p.description)}">${esc(p.label)}</option>`).join('');
+    sel.dispatchEvent(new Event('change'));
+    if (!$('nmap-target-inp').value.trim()) {
+      $('nmap-target-inp').value = res.subnet || '192.168.1.0/24';
+    }
+    $('nmap-run-btn').disabled = !res.installed;
+  }
+
+  function renderNmapOutcome(data) {
+    $('nmap-run-btn').disabled = false;
+    $('nmap-stop-btn').disabled = true;
+    $('nmap-bar').style.width = '100%';
+    if (data.cancelled) {
+      $('nmap-status').textContent = `Cancelled after ${data.duration_s} s.`;
+      return;
+    }
+    if (data.error && (!data.hosts || !data.hosts.length)) {
+      $('nmap-status').textContent = `Nmap error: ${data.error}`;
+      return;
+    }
+    $('nmap-status').textContent = `${data.summary || 'Complete'} (${data.duration_s} s)`;
+    $('nmap-csv-btn').disabled = !(data.hosts && data.hosts.length);
+
+    const wrap = $('nmap-results-wrap');
+    if (!data.hosts || !data.hosts.length) {
+      wrap.innerHTML = '<div style="padding:12px; font-size:12px; color:var(--text-secondary);">No live hosts responded.</div>';
+      return;
+    }
+    wrap.innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>Host / Port</th><th>State</th><th>Service</th><th>Version / Notes</th></tr></thead>
+        <tbody>
+          ${data.hosts.flatMap((h) => {
+            const headRow = `<tr style="background:rgba(139,92,246,0.08);">
+              <td class="mono"><strong>${esc(h.address)}</strong> ${h.hostname ? `(${esc(h.hostname)})` : ''}</td>
+              <td><span class="status-pill ${h.vulnerable ? 'pill-fail' : 'pill-pass'}">${esc(h.state)}</span></td>
+              <td>${esc(h.vendor || h.mac || '–')}</td>
+              <td>${esc(h.os_guess || '')}</td>
+            </tr>`;
+            const portRows = (h.ports || []).map((p) => `
+              <tr>
+                <td class="mono" style="padding-left:24px;">${esc(p.number)}/${esc(p.protocol)}</td>
+                <td><span class="status-pill ${p.vulnerable ? 'pill-fail' : 'pill-info'}">${esc(p.state)}</span></td>
+                <td>${esc(p.service || '–')}</td>
+                <td class="mono">${esc(p.version || '')}</td>
+              </tr>`);
+            return [headRow, ...portRows];
+          }).join('')}
+        </tbody>
+      </table>
+    `;
+  }
+
+  // ---------------------------------------------------------------------------
+  // View 8: Wireshark / TShark
+  // ---------------------------------------------------------------------------
+  async function initWireshark() {
+    const a = api();
+    if (!a) return;
+    const res = await a.ws_detect();
+    state.wsLoaded = true;
+    $('ws-guide').style.display = res.installed ? 'none' : 'flex';
+    $('ws-install-cmd').textContent = res.install_command || '';
+    $('ws-guide').dataset.url = res.download_url || '';
+
+    const fsel = $('ws-filter-sel');
+    fsel.innerHTML = (res.filters || []).map((f) => `<option value="${esc(f.key)}" data-hint="${esc(f.hint)}">${esc(f.label)}</option>`).join('');
+    fsel.dispatchEvent(new Event('change'));
+
+    const dsel = $('ws-duration-sel');
+    dsel.innerHTML = (res.durations || [10, 30, 60]).map((s) => `<option value="${s}">${s} s</option>`).join('');
+
+    $('ws-start-btn').disabled = !res.installed;
+    if (res.installed) await refreshWsInterfaces();
+  }
+
+  async function refreshWsInterfaces() {
+    const a = api();
+    if (!a) return;
+    const sel = $('ws-iface-sel');
+    sel.innerHTML = '<option value="">Detecting interfaces…</option>';
+    const res = await a.ws_interfaces();
+    if (!res.ok || !res.interfaces.length) {
+      sel.innerHTML = `<option value="">${esc(res.error || 'No interfaces found')}</option>`;
+      return;
+    }
+    sel.innerHTML = res.interfaces.map((i) => `<option value="${esc(i.device)}">${esc(i.label)}</option>`).join('');
+  }
+
+  function renderWsDone(data) {
+    $('ws-start-btn').disabled = false;
+    $('ws-stop-btn').disabled = true;
+    $('ws-bar').style.width = '100%';
+    if (data.error) {
+      $('ws-status').textContent = data.error;
+      return;
+    }
+    if (data.cancelled) {
+      $('ws-status').textContent = 'Capture cancelled.';
+      return;
+    }
+    $('ws-status').textContent = data.headline || 'Capture decoded.';
+    const hasFile = Boolean(data.path);
+    $('ws-open-btn').disabled = !hasFile;
+    $('ws-save-btn').disabled = !hasFile;
+    $('ws-del-btn').disabled = !hasFile;
+
+    $('ws-insights').innerHTML = (data.insights || []).map((r) => `
+      <div class="skeuo-well" style="padding:10px 12px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="status-pill ${statusClass(r.status)}">${esc(r.status)}</span>
+          <strong style="font-size:12.5px; color:#FFFFFF;">${esc(r.title)}</strong>
+        </div>
+        <div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">${esc(r.summary)}</div>
+        ${(r.details || []).map((d) => `<div class="mono" style="font-size:11px; color:var(--text-muted); margin-top:3px;">• ${esc(d)}</div>`).join('')}
+      </div>
+    `).join('');
+  }
+
+  // ---------------------------------------------------------------------------
+  // View 9: API Connectors
+  // ---------------------------------------------------------------------------
+  function hydrateConnectors(conn) {
+    if (!conn) return;
+    $('conn-abuse-inp').placeholder = conn.has_abuseipdb ? 'Saved (encrypted). Type to replace.' : 'Paste your AbuseIPDB API key';
+    $('conn-vt-inp').placeholder = conn.has_virustotal ? 'Saved (encrypted). Type to replace.' : 'Paste your VirusTotal API key';
+    $('conn-wh-inp').placeholder = conn.has_webhook ? `Saved (${conn.webhook_kind || 'webhook'}). Type to replace.` : 'hooks.slack.com/services/... (HTTPS)';
+    $('conn-alert-auto').checked = Boolean(conn.alert_auto);
+    $('conn-alert-anon').checked = Boolean(conn.alert_anonymize);
+    $('conn-supa-url').value = conn.supabase_url || '';
+    $('conn-supa-key').placeholder = conn.has_supabase_key ? 'Saved (encrypted). Type to replace.' : 'sb_publishable_... or anon JWT';
+    $('conn-sync-auto').checked = Boolean(conn.sync_auto);
+    $('conn-sync-anon').checked = Boolean(conn.sync_anonymize);
+    $('conn-supa-sql').textContent = conn.supabase_sql || '';
+  }
+
+  // ---------------------------------------------------------------------------
+  // View 10: Export & Verifier
+  // ---------------------------------------------------------------------------
+  async function refreshExportPreview() {
+    const a = api();
+    if (!a) return;
+    const anon = $('export-anon-cb').checked;
+    const pill = $('dash-privacy-pill');
+    const pval = $('dash-privacy-val');
+    if (pill && pval) {
+      pill.textContent = anon ? 'ENABLED' : 'RAW';
+      pill.className = `status-pill ${anon ? 'pill-pass' : 'pill-warn'}`;
+      pval.textContent = anon ? 'Anonymized' : 'Unmasked';
+    }
+    const res = await a.preview_export(anon);
+    $('export-preview').textContent = res.text || '';
+    document.querySelectorAll('.export-btn').forEach((b) => { b.disabled = !res.has_report; });
+    $('export-copy-btn').disabled = !res.has_report;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Backend Event Dispatcher
+  // ---------------------------------------------------------------------------
+  window.__netgitEvent = (msg) => {
+    if (!msg || !msg.event) return;
+    const d = msg.data || {};
+    switch (msg.event) {
+      case 'context_updated':
+        applySnapshot(d.snapshot);
+        break;
+      case 'scan_started':
+        state.scanning = true;
+        break;
+      case 'scan_progress': {
+        const pct = Math.round((d.done / Math.max(1, d.total)) * 100);
+        const c = d.counts || {};
+        updateScanRing(
+          pct, 'running', `Checking ${d.label || '…'}`,
+          c.PASS || 0, c.WARN || 0, c.FAIL || 0, d.done || 0, d.total || 0, d.elapsed_s || 0
+        );
+        if (d.result) {
+          state.streamedResults.push(d.result);
+          if (d.result.status === 'FAIL') state.expandedCards.add(d.result.check_id);
+          renderFindings();
+        }
+        break;
+      }
+      case 'scan_done': {
+        state.scanning = false;
+        $('run-scan-btn').disabled = false;
+        $('topbar-scan-btn').disabled = false;
+        $('cancel-scan-btn').disabled = true;
+        if (state.app) state.app.report = d.report;
+        applySnapshot(d.snapshot);
+        const c = d.report.counts || {};
+        const total = (d.report.results || []).length;
+        const head = `${d.report.cancelled ? 'Cancelled (partial)' : 'Scan complete'} — ${c.PASS || 0} pass, ${c.WARN || 0} warn, ${c.FAIL || 0} fail`;
+        updateScanRing(100, d.report.cancelled ? 'partial' : 'done', head, c.PASS || 0, c.WARN || 0, c.FAIL || 0, total, total, d.report.duration_s || 0);
+        state.expandedCards.clear();
+        (d.report.results || []).forEach((r) => { if (r.status === 'FAIL') state.expandedCards.add(r.check_id); });
+        renderRootBanner(d.report);
+        renderFindings();
+        renderDashboardReport(d.report);
+        renderAiPrompts();
+        if (state.currentView === 'export') refreshExportPreview();
+        if (state.currentView === 'topology' && d.report.topology) refreshTopology(false);
+        showToast('Diagnostic scan complete.');
+        break;
+      }
+      case 'scan_error':
+        state.scanning = false;
+        $('run-scan-btn').disabled = false;
+        $('topbar-scan-btn').disabled = false;
+        $('cancel-scan-btn').disabled = true;
+        updateScanRing(0, 'error', `Scan failed: ${d.error || 'error'}`, 0, 0, 0, 0, 0, 0);
+        showToast(d.error || 'Scan failed.');
+        break;
+      case 'watch_sample':
+        renderWatchSample(d);
+        break;
+      case 'ai_answer':
+        $('ai-send-btn').disabled = false;
+        if (d.ok) appendAiMessage('bot', d.speaker || 'NetGit Cloud', d.text, d.redactions || '');
+        else appendAiMessage('error', 'Cloud AI', d.error || 'Request failed.');
+        break;
+      case 'nmap_progress':
+        $('nmap-bar').style.width = `${Math.min(100, Math.max(0, d.percent || 0))}%`;
+        $('nmap-status').textContent = `Running: ${d.task || 'scan'} (${Math.round(d.percent || 0)}%) · ${d.elapsed_s || 0} s`;
+        break;
+      case 'nmap_done':
+        renderNmapOutcome(d);
+        break;
+      case 'ws_tick':
+        $('ws-bar').style.width = `${Math.min(100, Math.round((d.elapsed_s / Math.max(1, d.duration_s)) * 100))}%`;
+        $('ws-status').textContent = `Capturing packets… ${d.elapsed_s}s / ${d.duration_s}s`;
+        break;
+      case 'ws_done':
+        renderWsDone(d);
+        break;
+      case 'connector_status': {
+        const map = { threats: 'conn-threats-status', alerts: 'conn-alerts-status', sync: 'conn-sync-status' };
+        const el = $(map[d.section]);
+        if (el) {
+          el.textContent = d.message || '';
+          el.style.color = d.ok === false ? 'var(--fail-color)' : 'var(--pass-color)';
+        }
+        break;
+      }
+      case 'connector_peers_done':
+        $('conn-threats-check').disabled = false;
+        $('conn-threats-cancel').disabled = true;
+        $('conn-threats-status').textContent = d.message || '';
+        $('conn-threats-results').innerHTML = (d.results || []).map((r) => `
+          <div class="skeuo-well" style="padding:10px 12px;">
+            <span class="status-pill ${statusClass(r.status)}" style="margin-right:8px;">${esc(r.status)}</span>
+            <strong class="mono">${esc(r.title)}</strong> — <span style="color:var(--text-secondary);">${esc(r.summary)}</span>
+          </div>
+        `).join('');
+        break;
+      case 'update_status': {
+        const st = $('footer-update-state');
+        if (d.update) {
+          st.textContent = `v${d.update.version} out`;
+          st.style.color = 'var(--violet-soft)';
+          $('update-banner').dataset.url = d.update.url;
+          $('update-banner-text').textContent = `NetGit v${d.update.version} is available on GitHub Releases.`;
+          $('update-banner').classList.add('show');
+        } else if (d.error) {
+          st.textContent = 'Check failed';
+          st.style.color = 'var(--warn-color)';
+          if (d.manual) showToast(`Update check: ${d.error}`);
+        } else {
+          st.textContent = 'Up to date';
+          st.style.color = 'var(--pass-color)';
+          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.0'} is up to date.`);
+        }
+        break;
+      }
+      case 'verify_progress':
+        $('sha-badge').textContent = 'WORKING';
+        $('verify-msg').style.display = 'flex';
+        $('verify-verdict-text').textContent = d.status || 'Hashing…';
+        break;
+      case 'verify_done':
+        $('verify-msg').style.display = 'flex';
+        if (!d.ok) {
+          $('sha-badge').className = 'status-pill pill-fail mono';
+          $('sha-badge').textContent = 'ERROR';
+          $('verify-verdict-text').textContent = d.error || 'Verification failed.';
+          $('verify-digest-text').textContent = '';
+          break;
+        }
+        $('sha-badge').className = `status-pill ${d.verified ? 'pill-pass' : d.status === 'mismatch' ? 'pill-fail' : 'pill-warn'} mono`;
+        $('sha-badge').textContent = d.verified ? 'VERIFIED' : d.status === 'mismatch' ? 'MISMATCH' : 'NOT VERIFIED';
+        $('verify-verdict-text').textContent = d.message || '';
+        $('verify-digest-text').textContent = `Computed SHA-256: ${d.actual || ''}${d.expected ? `\nExpected SHA-256: ${d.expected}` : ''}`;
+        break;
+      default:
+        break;
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // Event Wiring & Bootstrap
+  // ---------------------------------------------------------------------------
+  function bindListeners() {
+    $('sidebar-toggle').addEventListener('click', () => {
+      const sb = $('sidebar');
+      if (window.innerWidth <= 860) sb.classList.toggle('mobile-open');
+      else sb.classList.toggle('collapsed');
+    });
+
+    $('wide-toggle-btn').addEventListener('click', () => {
+      const wide = $('workspace-inner').classList.toggle('wide-mode');
+      $('wide-toggle-label').textContent = wide ? 'Balanced' : 'Wide View';
+    });
+
+    document.querySelectorAll('[data-goto]').forEach((btn) => {
+      btn.addEventListener('click', () => navigateTo(btn.dataset.goto));
+    });
+
+    $('topbar-scan-btn').addEventListener('click', () => {
+      navigateTo('scan');
+      startFullScan();
+    });
+
+    $('topbar-refresh-btn').addEventListener('click', async () => {
+      const a = api();
+      if (a) await a.refresh_context();
+      showToast('Refreshing adapter and gateway snapshot…');
+    });
+
+    $('global-search').addEventListener('input', (e) => {
+      state.searchQuery = e.target.value || '';
+      if (state.currentView !== 'scan') navigateTo('scan');
+      renderModulesGrid();
+      renderFindings();
+    });
+
+    // Footer
+    $('footer-update-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      $('footer-update-state').textContent = 'Checking…';
+      await a.check_updates(true);
+    });
+
+    $('footer-verify-btn').addEventListener('click', () => navigateTo('export'));
+
+    $('startup-update-cb').addEventListener('change', async (e) => {
+      const a = api();
+      if (!a) return;
+      const res = await a.set_update_check(e.target.checked);
+      if (!res.ok) e.target.checked = res.enabled;
+    });
+
+    $('update-open-btn').addEventListener('click', () => {
+      const url = $('update-banner').dataset.url;
+      if (url && api()) api().open_external(url);
+    });
+    $('update-verify-btn').addEventListener('click', () => navigateTo('export'));
+    $('update-dismiss-btn').addEventListener('click', () => $('update-banner').classList.remove('show'));
+
+    // Scan controls
+    $('toggle-grid-btn').addEventListener('click', (e) => {
+      const grid = $('modules-grid');
+      const hidden = grid.style.display === 'none';
+      grid.style.display = hidden ? 'grid' : 'none';
+      e.target.textContent = hidden ? 'Hide modules ▲' : 'Show modules ▼';
+    });
+
+    $('targets-toggle-btn').addEventListener('click', () => {
+      const p = $('targets-panel');
+      const open = p.style.display === 'none';
+      p.style.display = open ? 'grid' : 'none';
+      $('targets-arrow').textContent = open ? '▾' : '▸';
+    });
+
+    $('run-scan-btn').addEventListener('click', startFullScan);
+    $('cancel-scan-btn').addEventListener('click', async () => {
+      if (api()) await api().cancel_scan();
+      $('cancel-scan-btn').disabled = true;
+      showToast('Cancelling scan…');
+    });
+
+    document.querySelectorAll('.scan-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.scanFilter = btn.dataset.filter;
+        document.querySelectorAll('.scan-filter-btn').forEach((b) => {
+          b.className = `scan-filter-btn ${b.dataset.filter === state.scanFilter ? 'btn-violet' : 'btn-skeuo'}`;
+        });
+        renderFindings();
+      });
+    });
+
+    // Topology
+    $('topo-anon-cb').addEventListener('change', () => refreshTopology(false));
+    $('topo-refresh-btn').addEventListener('click', () => refreshTopology(true));
+    $('topo-copy-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      const res = await a.get_topology(true, false);
+      if (res.ok && res.topology) await copyText(res.topology.text, 'Anonymized topology summary copied.');
+    });
+
+    // Watch
+    $('watch-toggle-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      if (state.watchRunning) {
+        await a.stop_watch();
+        state.watchRunning = false;
+        $('watch-toggle-btn').textContent = 'Start Watch';
+      } else {
+        const res = await a.start_watch({
+          targets: $('watch-targets-input').value,
+          interval: Number($('watch-interval-select').value || 2),
+        });
+        if (res.ok) {
+          state.watchRunning = true;
+          $('watch-toggle-btn').textContent = 'Stop Watch';
+          if (res.targets) $('watch-targets-input').value = res.targets.join(', ');
+        } else {
+          showToast(res.error || 'Invalid watch target.');
+        }
+      }
+    });
+    $('watch-clear-btn').addEventListener('click', () => {
+      state.watchEvents = [];
+      renderWatchLog();
+    });
+    document.querySelectorAll('.watch-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.watchFilter = btn.dataset.wfilter;
+        document.querySelectorAll('.watch-filter-btn').forEach((b) => {
+          b.className = `watch-filter-btn ${b.dataset.wfilter === state.watchFilter ? 'btn-violet' : 'btn-skeuo'}`;
+        });
+        renderWatchLog();
+      });
+    });
+
+    // Compare
+    $('cmp-left-curr').addEventListener('click', async () => api() && renderCompareResult(await api().compare_use_current('left')));
+    $('cmp-right-curr').addEventListener('click', async () => api() && renderCompareResult(await api().compare_use_current('right')));
+    $('cmp-left-open').addEventListener('click', async () => api() && renderCompareResult(await api().compare_load_file('left', null)));
+    $('cmp-right-open').addEventListener('click', async () => api() && renderCompareResult(await api().compare_load_file('right', null)));
+
+    // AI Assistant
+    $('ai-tab-chat').addEventListener('click', () => showAiTab('chat'));
+    $('ai-tab-settings').addEventListener('click', () => showAiTab('settings'));
+    $('ai-mode-offline').addEventListener('click', () => {
+      state.aiMode = 'offline';
+      $('ai-mode-offline').className = 'btn-violet';
+      $('ai-mode-cloud').className = 'btn-skeuo';
+      renderNavigation();
+    });
+    $('ai-mode-cloud').addEventListener('click', () => {
+      state.aiMode = 'cloud';
+      $('ai-mode-cloud').className = 'btn-violet';
+      $('ai-mode-offline').className = 'btn-skeuo';
+      renderNavigation();
+    });
+    $('ai-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = $('ai-input').value.trim();
+      if (!q) return;
+      $('ai-input').value = '';
+      askAi(q);
+    });
+    $('ai-clear-btn').addEventListener('click', async () => {
+      $('ai-log').innerHTML = '';
+      if (api()) await api().ai_reset();
+      appendAiMessage('bot', 'NetGit (offline)', 'Ask about your latest scan, slow connections, DNS, firewall, or troubleshooting commands.');
+    });
+    $('ai-preview-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      const res = await a.ai_preview($('ai-input').value || 'What is wrong?');
+      if (res.ok) appendAiMessage('bot', 'Redacted Cloud Payload Preview', res.text);
+      else showToast(res.error || 'Preview unavailable.');
+    });
+    $('ai-provider-sel').addEventListener('change', (e) => {
+      const prov = state.app && state.app.ai && state.app.ai.providers[e.target.value];
+      if (prov) {
+        $('ai-model-inp').value = prov.model || '';
+        $('ai-endpoint-inp').value = prov.endpoint || '';
+      }
+    });
+    $('ai-save-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      const res = await a.ai_save_settings({
+        ai_provider: $('ai-provider-sel').value,
+        ai_model: $('ai-model-inp').value,
+        ai_endpoint: $('ai-endpoint-inp').value,
+        ai_key: $('ai-key-inp').value,
+        ai_notice_ack: $('ai-notice-cb').checked,
+        ai_cloud: $('ai-enable-cb').checked,
+      });
+      $('ai-settings-msg').textContent = res.ok ? res.message : res.error;
+      $('ai-settings-msg').style.color = res.ok ? 'var(--pass-color)' : 'var(--fail-color)';
+      if (res.ok) hydrateAiSettings(res.ai);
+    });
+    $('ai-delkey-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      const res = await a.ai_clear_key();
+      $('ai-settings-msg').textContent = res.ok ? res.message : res.error;
+      if (res.ok) hydrateAiSettings(res.ai);
+    });
+
+    // Nmap
+    $('nmap-profile-sel').addEventListener('change', (e) => {
+      const opt = e.target.selectedOptions[0];
+      $('nmap-profile-desc').textContent = opt ? (opt.dataset.desc || '') : '';
+    });
+    $('nmap-subnet-btn').addEventListener('click', async () => {
+      if (api()) $('nmap-target-inp').value = await api().nmap_default_subnet();
+    });
+    $('nmap-redetect-btn').addEventListener('click', initNmap);
+    $('nmap-copy-cmd-btn').addEventListener('click', () => copyText($('nmap-install-cmd').textContent, 'Install command copied.'));
+    $('nmap-download-btn').addEventListener('click', () => {
+      const url = $('nmap-guide').dataset.url;
+      if (url && api()) api().open_external(url);
+    });
+    $('nmap-run-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      const res = await a.nmap_start({
+        target: $('nmap-target-inp').value,
+        profile: $('nmap-profile-sel').value,
+        authorized: $('nmap-auth-cb').checked,
+      });
+      if (!res.ok) return showToast(res.error || 'Could not start Nmap.');
+      $('nmap-run-btn').disabled = true;
+      $('nmap-stop-btn').disabled = false;
+      $('nmap-bar').style.width = '5%';
+      $('nmap-status').textContent = `Running ${res.profile}…`;
+    });
+    $('nmap-stop-btn').addEventListener('click', async () => api() && api().nmap_stop());
+    $('nmap-csv-btn').addEventListener('click', async () => {
+      if (!api()) return;
+      const res = await api().nmap_export_csv($('nmap-anon-cb').checked, null);
+      if (res.ok) showToast(`Saved CSV: ${res.path}`);
+      else if (!res.cancelled) showToast(res.error || 'Export failed.');
+    });
+
+    // Wireshark
+    $('ws-filter-sel').addEventListener('change', (e) => {
+      const opt = e.target.selectedOptions[0];
+      $('ws-filter-hint').textContent = opt ? (opt.dataset.hint || '') : '';
+    });
+    $('ws-redetect-btn').addEventListener('click', initWireshark);
+    $('ws-refresh-ifaces').addEventListener('click', refreshWsInterfaces);
+    $('ws-copy-cmd-btn').addEventListener('click', () => copyText($('ws-install-cmd').textContent, 'Install command copied.'));
+    $('ws-download-btn').addEventListener('click', () => {
+      const url = $('ws-guide').dataset.url;
+      if (url && api()) api().open_external(url);
+    });
+    $('ws-start-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      const res = await a.ws_start({
+        device: $('ws-iface-sel').value,
+        filter_key: $('ws-filter-sel').value,
+        duration: Number($('ws-duration-sel').value || 10),
+        authorized: $('ws-auth-cb').checked,
+      });
+      if (!res.ok) return showToast(res.error || 'Cannot start capture.');
+      $('ws-start-btn').disabled = true;
+      $('ws-stop-btn').disabled = false;
+      $('ws-bar').style.width = '2%';
+      $('ws-status').textContent = `Capturing for ${res.duration} s…`;
+    });
+    $('ws-stop-btn').addEventListener('click', async () => api() && api().ws_stop());
+    $('ws-save-btn').addEventListener('click', async () => {
+      if (!api()) return;
+      const res = await api().ws_save_pcap(null);
+      if (res.ok) showToast(`Saved capture: ${res.path}`);
+      else if (!res.cancelled) showToast(res.error || 'Save failed.');
+    });
+    $('ws-open-btn').addEventListener('click', async () => api() && api().ws_open_wireshark());
+    $('ws-del-btn').addEventListener('click', async () => {
+      if (!api()) return;
+      await api().ws_delete_pcap();
+      $('ws-open-btn').disabled = true;
+      $('ws-save-btn').disabled = true;
+      $('ws-del-btn').disabled = true;
+      $('ws-insights').innerHTML = '';
+      $('ws-status').textContent = 'Capture deleted.';
+    });
+
+    // API Connectors tabs & actions
+    document.querySelectorAll('.conn-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.ctab;
+        document.querySelectorAll('.conn-panel').forEach((p) => { p.style.display = p.id === `conn-panel-${tab}` ? 'flex' : 'none'; });
+        document.querySelectorAll('.conn-tab-btn').forEach((b) => { b.className = `conn-tab-btn ${b.dataset.ctab === tab ? 'btn-violet' : 'btn-skeuo'}`; });
+      });
+    });
+
+    $('conn-threats-save').addEventListener('click', async () => {
+      if (!api()) return;
+      const res = await api().connector_save('threats', {
+        abuseipdb_key: $('conn-abuse-inp').value,
+        virustotal_key: $('conn-vt-inp').value,
+      });
+      $('conn-threats-status').textContent = res.ok ? res.message : res.error;
+      if (res.ok) { $('conn-abuse-inp').value = ''; $('conn-vt-inp').value = ''; hydrateConnectors(res.connectors); }
+    });
+    $('conn-threats-clear').addEventListener('click', async () => {
+      if (!api()) return;
+      const res = await api().connector_clear('threats');
+      $('conn-threats-status').textContent = res.ok ? res.message : res.error;
+      if (res.ok) hydrateConnectors(res.connectors);
+    });
+    $('conn-threats-check').addEventListener('click', async () => {
+      if (!api()) return;
+      const res = await api().connector_check_peers();
+      if (!res.ok) { $('conn-threats-status').textContent = res.error; return; }
+      $('conn-threats-check').disabled = true;
+      $('conn-threats-cancel').disabled = false;
+      $('conn-threats-status').textContent = 'Collecting connections…';
+    });
+    $('conn-threats-cancel').addEventListener('click', async () => api() && api().connector_cancel_peers());
+
+    $('conn-alert-save').addEventListener('click', async () => {
+      if (!api()) return;
+      const res = await api().connector_save('alerts', {
+        webhook_url: $('conn-wh-inp').value,
+        alert_auto: $('conn-alert-auto').checked,
+        alert_anonymize: $('conn-alert-anon').checked,
+      });
+      $('conn-alerts-status').textContent = res.ok ? res.message : res.error;
+      if (res.ok) { $('conn-wh-inp').value = ''; hydrateConnectors(res.connectors); }
+    });
+    $('conn-alert-clear').addEventListener('click', async () => {
+      if (!api()) return;
+      const res = await api().connector_clear('alerts');
+      if (res.ok) hydrateConnectors(res.connectors);
+    });
+    $('conn-alert-auto').addEventListener('change', (e) => api() && api().connector_set_flag('alert_auto', e.target.checked));
+    $('conn-alert-anon').addEventListener('change', (e) => api() && api().connector_set_flag('alert_anonymize', e.target.checked));
+    $('conn-alert-test').addEventListener('click', async () => api() && api().connector_send_alert('test'));
+    $('conn-alert-send').addEventListener('click', async () => {
+      const res = api() && await api().connector_send_alert('report');
+      if (res && !res.ok) $('conn-alerts-status').textContent = res.error;
+    });
+
+    $('conn-sync-save').addEventListener('click', async () => {
+      if (!api()) return;
+      const res = await api().connector_save('sync', {
+        supabase_url: $('conn-supa-url').value,
+        supabase_key: $('conn-supa-key').value,
+        sync_auto: $('conn-sync-auto').checked,
+        sync_anonymize: $('conn-sync-anon').checked,
+      });
+      $('conn-sync-status').textContent = res.ok ? res.message : res.error;
+      if (res.ok) { $('conn-supa-key').value = ''; hydrateConnectors(res.connectors); }
+    });
+    $('conn-sync-clear').addEventListener('click', async () => {
+      if (!api()) return;
+      const res = await api().connector_clear('sync');
+      if (res.ok) hydrateConnectors(res.connectors);
+    });
+    $('conn-sync-auto').addEventListener('change', (e) => api() && api().connector_set_flag('sync_auto', e.target.checked));
+    $('conn-sync-anon').addEventListener('change', (e) => api() && api().connector_set_flag('sync_anonymize', e.target.checked));
+    $('conn-sync-test').addEventListener('click', async () => {
+      const res = api() && await api().connector_sync_now('test');
+      if (res && !res.ok) $('conn-sync-status').textContent = res.error;
+    });
+    $('conn-sync-send').addEventListener('click', async () => {
+      const res = api() && await api().connector_sync_now('report');
+      if (res && !res.ok) $('conn-sync-status').textContent = res.error;
+    });
+
+    // Export & Verifier
+    $('export-anon-cb').addEventListener('change', refreshExportPreview);
+    document.querySelectorAll('.export-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const a = api();
+        if (!a) return;
+        const fmt = btn.dataset.export;
+        const res = await a.save_export(fmt, $('export-anon-cb').checked, null);
+        if (res.ok) {
+          $('export-status').textContent = `Saved ${res.format.toUpperCase()} report: ${res.path}`;
+          $('export-open-btn').style.display = 'inline-flex';
+          showToast(`Exported ${res.format.toUpperCase()} report.`);
+        } else if (!res.cancelled) {
+          showToast(res.error || 'Export failed.');
+        }
+      });
+    });
+    $('export-copy-btn').addEventListener('click', () => copyText($('export-preview').textContent, 'Report text copied.'));
+    $('export-open-btn').addEventListener('click', () => api() && api().open_last_export());
+
+    $('verify-choose-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      const res = await a.pick_verify_file();
+      if (res.ok && res.path) {
+        state.verifyFilePath = res.path;
+        $('verify-file-label').textContent = res.name || res.path;
+      }
+    });
+    $('sha-check-btn').addEventListener('click', async () => {
+      const a = api();
+      if (!a) return;
+      const res = await a.verify_download(state.verifyFilePath, $('sha-exp').value);
+      if (!res.ok) showToast(res.error || 'Choose a file first.');
+    });
+  }
+
+  async function hydrateFromBackend() {
+    const a = api();
+    if (!a) return false;
+    const init = await a.get_initial_state();
+    state.app = init;
+    state.reducedMotion = Boolean(init.reduced_motion);
+    if (state.reducedMotion) document.body.classList.add('reduced-motion');
+
+    state.selectedModules = new Set(init.default_modules || []);
+    $('topbar-version').textContent = `v${init.version}`;
+    $('footer-version').textContent = `v${init.version}`;
+    $('startup-update-cb').checked = Boolean(init.update_check);
+
+    applySnapshot(init.snapshot);
+    renderProfilePills();
+    renderModulesGrid();
+    refreshPlanCounters();
+    renderDashboardReport(init.report);
+    hydrateAiSettings(init.ai);
+    hydrateConnectors(init.connectors);
+    renderAiPrompts();
+    appendAiMessage(
+      'bot',
+      'NetGit (offline)',
+      'Hi! I answer from your latest NetGit scan and built-in networking KB. Everything stays on this PC unless you explicitly enable Cloud AI.'
+    );
+    renderNavigation();
+    navigateTo('dashboard');
+    initBotAnimation();
+    return true;
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    bindListeners();
+    let booted = false;
+    const tryBoot = async () => {
+      if (booted) return;
+      if (api()) {
+        booted = true;
+        await hydrateFromBackend();
+      }
+    };
+    window.addEventListener('pywebviewready', tryBoot);
+    tryBoot();
+    const readyPoll = setInterval(() => {
+      if (booted) {
+        clearInterval(readyPoll);
+        return;
+      }
+      tryBoot();
+    }, 35);
+  });
+})();

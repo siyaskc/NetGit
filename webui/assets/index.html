@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetGit</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-root">
+    <!-- TOP CONTEXT & ACTION BAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="sidebar-toggle" type="button" class="btn-skeuo" style="padding: 8px 10px;" title="Toggle Sidebar" aria-label="Toggle Sidebar">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+
+        <div class="brand-badge">
+          <div class="brand-orb">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2">
+              <circle cx="12" cy="12" r="3" />
+              <path stroke-linecap="round" d="M12 3v3m0 12v3M3 12h3m12 0h3M5.8 5.8l2.1 2.1m8.2 8.2l2.1 2.1m0-12.4l-2.1 2.1m-8.2 8.2l-2.1 2.1" />
+            </svg>
+          </div>
+          <span class="brand-title">NetGit</span>
+          <span id="topbar-version" class="version-chip mono">v5.2.0</span>
+        </div>
+
+        <div class="ctx-strip">
+          <span class="skeuo-well ctx-pill mono"><span style="color:var(--text-secondary)">HOST:</span> <span id="ctx-host">–</span></span>
+          <span id="ctx-os" class="skeuo-well ctx-pill">–</span>
+          <span id="ctx-adapter" class="skeuo-well ctx-pill" style="color:var(--violet-soft); font-weight:600;">Detecting…</span>
+          <span id="ctx-ip" class="skeuo-well ctx-pill mono">–</span>
+          <span id="ctx-admin" class="admin-pill std">STANDARD</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div style="width: 215px;">
+          <input id="global-search" class="skeuo-input" type="text" placeholder="Search checks, IPs, tools..." />
+        </div>
+
+        <button id="wide-toggle-btn" type="button" class="btn-skeuo" title="Toggle Wide Workspace">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+          </svg>
+          <span id="wide-toggle-label">Wide View</span>
+        </button>
+
+        <button id="topbar-scan-btn" type="button" class="btn-violet">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span>Run Full 360° Scan</span>
+        </button>
+
+        <button id="topbar-refresh-btn" type="button" class="btn-skeuo">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--violet-soft)" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>Refresh</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- BODY SHELL (COLLAPSIBLE SIDEBAR + MAIN WORKSPACE) -->
+    <div class="body-shell">
+      <aside id="sidebar" class="sidebar">
+        <div id="sidebar-nav" class="sidebar-scroll"></div>
+
+        <!-- Non-Overlapping Clean Footer -->
+        <div class="sidebar-footer">
+          <div class="footer-row-top">
+            <span id="footer-version" class="mono" style="font-size:12px; font-weight:700; color:var(--violet-soft);">v5.2.0</span>
+            <span class="footer-hide-collapsed status-pill pill-violet" style="font-size:9.5px;">Local Core</span>
+          </div>
+
+          <button id="footer-update-btn" class="footer-link-btn footer-hide-collapsed" type="button">
+            <span>Check for updates</span>
+            <span id="footer-update-state" class="mono" style="font-size:10px; color:var(--text-secondary);">Ready</span>
+          </button>
+
+          <button id="footer-verify-btn" class="footer-link-btn footer-hide-collapsed" type="button" style="color:var(--text-primary);">
+            <span>Verify a download...</span>
+            <span class="mono" style="font-size:10px; color:var(--text-secondary);">SHA-256</span>
+          </button>
+
+          <label class="footer-cb-label">
+            <input id="startup-update-cb" type="checkbox" checked class="netgit-cb" />
+            <span class="footer-hide-collapsed">Check at startup</span>
+          </label>
+        </div>
+      </aside>
+
+      <main id="workspace" class="workspace">
+        <div id="workspace-inner" class="workspace-inner">
+
+          <!-- Release Update Banner (shown when GitHub reports a newer release) -->
+          <div id="update-banner" class="skeuo-card update-banner">
+            <div>
+              <span id="update-banner-text" style="font-size:12.5px; font-weight:600; color:#FFFFFF;"></span>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="update-open-btn" type="button" class="btn-violet">Open Release</button>
+              <button id="update-verify-btn" type="button" class="btn-skeuo">Verify Download</button>
+              <button id="update-dismiss-btn" type="button" class="btn-skeuo">Dismiss</button>
+            </div>
+          </div>
+
+          <!-- ===============================================================
+               VIEW 1: DASHBOARD
+               =============================================================== -->
+          <section id="view-dashboard" class="page-section active">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Dashboard</h1>
+                <p class="page-subtitle">Read-only Layer 1–7 telemetry, interface status, and diagnostic summary.</p>
+              </div>
+              <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                <button type="button" class="btn-skeuo" data-goto="topology">Inspect Topology</button>
+                <button type="button" class="btn-violet" data-goto="assistant">Open AI Assistant</button>
+              </div>
+            </div>
+
+            <div class="grid-4">
+              <div class="skeuo-card skeuo-interactive card-pad">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="card-kicker">Active Endpoint</span>
+                  <span id="dash-endpoint-pill" class="status-pill pill-info">READY</span>
+                </div>
+                <div id="dash-ip" class="card-big-val mono">–</div>
+                <div id="dash-endpoint-sub" class="card-meta">Collecting adapter info…</div>
+              </div>
+
+              <div class="skeuo-card skeuo-interactive card-pad">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="card-kicker">Scan Verdict</span>
+                  <span id="dash-verdict-pill" class="status-pill pill-violet">NOT RUN</span>
+                </div>
+                <div id="dash-scan-val" class="card-big-val">No scan yet</div>
+                <div id="dash-scan-sub" class="card-meta">Run Full 360° Scan to measure 23 core checks</div>
+              </div>
+
+              <div class="skeuo-card skeuo-interactive card-pad">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="card-kicker">Gateway & DNS</span>
+                  <span id="dash-gw-ip" class="mono" style="font-size:11px; color:var(--violet-soft);">–</span>
+                </div>
+                <div id="dash-dns-val" class="card-big-val mono">–</div>
+                <div id="dash-gw-sub" class="card-meta">Gateway RTT • TLS status</div>
+              </div>
+
+              <div class="skeuo-card skeuo-interactive card-pad">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="card-kicker">Privacy Guard</span>
+                  <span id="dash-privacy-pill" class="status-pill pill-pass">ENABLED</span>
+                </div>
+                <div id="dash-privacy-val" class="card-big-val">Anonymized</div>
+                <div class="card-meta">Default redaction on exports & cloud AI</div>
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <!-- Card A: Probe RTT / Result Bars -->
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; justify-content:space-between; gap:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+                  <div>
+                    <div class="card-kicker">Probe & Check Pulse</div>
+                    <div id="dash-pulse-val" class="mono" style="font-size:20px; font-weight:700; color:#FFFFFF; margin-top:4px;">–</div>
+                  </div>
+                  <span id="dash-pulse-pill" class="status-pill pill-violet">IDLE</span>
+                </div>
+                <div id="dash-bars" class="skeuo-well violet-bars"></div>
+              </div>
+
+              <!-- Card B: Latency Curve -->
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; justify-content:space-between;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <div>
+                    <div class="card-kicker">Latency Stability</div>
+                    <div id="dash-lat-val" class="mono" style="font-size:20px; font-weight:700; color:#FFFFFF; margin-top:4px;">–</div>
+                  </div>
+                  <span id="dash-jitter-val" class="mono" style="font-size:11px; color:var(--violet-soft);">Jitter –</span>
+                </div>
+                <svg id="dash-wave-svg" viewBox="0 0 280 90" width="100%" height="90" style="margin-top:8px;">
+                  <defs>
+                    <linearGradient id="violetWaveFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#9333EA" stop-opacity="0.45" />
+                      <stop offset="100%" stop-color="#1E2026" stop-opacity="0.0" />
+                    </linearGradient>
+                  </defs>
+                  <path id="dash-wave-area" d="M0,72 L280,72 L280,90 L0,90 Z" fill="url(#violetWaveFill)" />
+                  <path id="dash-wave-line" d="M0,72 L280,72" fill="none" stroke="#C084FC" stroke-width="2.6" stroke-linecap="round" />
+                  <circle id="dash-wave-dot" cx="240" cy="72" r="4.5" fill="#A855F7" stroke="#FFFFFF" stroke-width="2" />
+                </svg>
+              </div>
+
+              <!-- Card C: Domain Health Index -->
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+                <div class="card-kicker">Domain Health Index</div>
+                <div id="dash-domains" style="display:flex; flex-direction:column; gap:10px;"></div>
+              </div>
+            </div>
+
+            <!-- AI Analysis & Top Findings Card -->
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span class="card-kicker">AI Root-Cause & Top Findings</span>
+                <div style="display:flex; gap:8px;">
+                  <button type="button" class="btn-skeuo" data-goto="scan">View All Checks</button>
+                  <button type="button" class="btn-skeuo" data-goto="export">Export Report</button>
+                </div>
+              </div>
+              <div id="dash-analysis-box" class="skeuo-well" style="padding:14px; font-size:12.5px; color:var(--text-primary); line-height:1.5;">
+                No scan completed yet. Click <strong>Run Full 360° Scan</strong> to analyze this machine's network.
+              </div>
+              <div id="dash-top-findings" style="display:flex; flex-direction:column; gap:8px;"></div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 2: FULL 360° SCAN
+               =============================================================== -->
+          <section id="view-scan" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Full 360° Scan</h1>
+                <p class="page-subtitle">Choose modules across IT Support, Networking, Topology, and Security (23 core checks).</p>
+              </div>
+              <div class="skeuo-well" style="padding:7px 13px; font-size:12px;">
+                <span id="mod-counter-label" class="mono" style="color:var(--violet-soft); font-weight:700;">4 of 11</span> modules •
+                <span id="chk-counter-label" class="mono" style="color:#FFFFFF; font-weight:700;">19</span> checks
+              </div>
+            </div>
+
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:16px;">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                <div id="profile-pills" style="display:flex; flex-wrap:wrap; gap:8px;"></div>
+                <button id="toggle-grid-btn" type="button" class="btn-skeuo" style="font-size:11px;">Hide modules ▲</button>
+              </div>
+
+              <!-- 2x2 Category Grid -->
+              <div id="modules-grid" class="grid-2"></div>
+
+              <!-- Targets & Options Drawer -->
+              <div>
+                <button id="targets-toggle-btn" type="button" class="btn-skeuo" style="font-size:11.5px;">
+                  <span id="targets-arrow">▸</span>
+                  <span>Targets & options (optional)</span>
+                </button>
+                <div id="targets-panel" class="skeuo-well grid-3" style="display:none; margin-top:12px; padding:14px;">
+                  <div>
+                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">LAN Sweep subnet (optional)</div>
+                    <input id="opt-sweep" class="skeuo-input mono" type="text" placeholder="Auto local /24 (e.g. 192.168.1.0/24)" />
+                  </div>
+                  <div>
+                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Extra TLS hosts</div>
+                    <input id="opt-tls" class="skeuo-input mono" type="text" placeholder="intranet.company.local, mail.example.com" />
+                  </div>
+                  <div>
+                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Web & DNS audit targets</div>
+                    <input id="opt-sites" class="skeuo-input mono" type="text" placeholder="portal.example.com" />
+                  </div>
+                  <div>
+                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">File server (SMB / 445)</div>
+                    <input id="opt-smb" class="skeuo-input mono" type="text" placeholder="Optional internal SMB host" />
+                  </div>
+                  <div>
+                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Remote desktop (RDP / 3389)</div>
+                    <input id="opt-rdp" class="skeuo-input mono" type="text" placeholder="Optional RDP host" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Authorization Banner -->
+              <label id="scan-consent-label" class="skeuo-well consent-banner">
+                <input id="scan-auth-cb" type="checkbox" class="netgit-cb" />
+                <span style="font-size:12px; color:#FDE68A;">
+                  I am authorized to scan this network (required for the Built-in Port &amp; LAN Sweep).
+                </span>
+              </label>
+            </div>
+
+            <!-- Glowing Violet Progress Ring & Controls -->
+            <div class="skeuo-card card-pad" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px;">
+              <div style="display:flex; align-items:center; gap:16px;">
+                <div class="skeuo-well" style="width:74px; height:74px; border-radius:999px; display:grid; place-items:center; position:relative;">
+                  <svg width="68" height="68" viewBox="0 0 68 68" style="transform:rotate(-90deg);">
+                    <circle cx="34" cy="34" r="27" fill="none" stroke="#242731" stroke-width="5.5" />
+                    <circle
+                      id="scan-ring"
+                      cx="34"
+                      cy="34"
+                      r="27"
+                      fill="none"
+                      stroke="#A855F7"
+                      stroke-width="5.5"
+                      stroke-linecap="round"
+                      stroke-dasharray="169.65"
+                      stroke-dashoffset="169.65"
+                      style="filter: drop-shadow(0 0 6px rgba(168,85,247,0.75)); transition: stroke-dashoffset 180ms ease;"
+                    />
+                  </svg>
+                  <div style="position:absolute; text-align:center; line-height:1.1;">
+                    <div id="scan-pct" class="mono" style="font-size:12px; font-weight:700; color:#FFFFFF;">0%</div>
+                    <div id="scan-sub" style="font-size:9px; color:var(--text-secondary);">ready</div>
+                  </div>
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:7px;">
+                  <div id="scan-headline" style="font-size:14px; font-weight:700; color:#FFFFFF;">Ready to scan.</div>
+                  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:11.5px;" class="mono">
+                    <span id="scan-time" style="color:var(--text-secondary);">0:00</span>
+                    <span id="scan-tally" style="color:var(--text-primary);">0 / 0 checks</span>
+                    <span id="cnt-pass" class="status-pill pill-pass">0 pass</span>
+                    <span id="cnt-warn" class="status-pill pill-warn">0 warn</span>
+                    <span id="cnt-fail" class="status-pill pill-fail">0 fail</span>
+                  </div>
+                  <div class="progress-track" style="width:280px; max-width:100%;">
+                    <div id="scan-bar" class="progress-fill-violet" style="width:0%;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div style="display:flex; gap:10px;">
+                <button id="run-scan-btn" type="button" class="btn-violet" style="padding:10px 20px;">Run Scan</button>
+                <button id="cancel-scan-btn" type="button" class="btn-skeuo" style="padding:10px 16px;" disabled>Cancel</button>
+              </div>
+            </div>
+
+            <!-- AI Root-Cause Banner (after scan) -->
+            <div id="scan-root-banner" class="skeuo-card root-cause-card" style="display:none;"></div>
+
+            <!-- Filter & Expandable Diagnostic Cards -->
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span style="font-size:13px; font-weight:700; color:#FFFFFF;">Diagnostic Findings</span>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;" id="scan-filter-pills">
+                  <button type="button" data-filter="all" class="btn-violet scan-filter-btn" style="padding:5px 11px; font-size:11px;">All</button>
+                  <button type="button" data-filter="issues" class="btn-skeuo scan-filter-btn" style="padding:5px 11px; font-size:11px;">Issues</button>
+                  <button type="button" data-filter="PASS" class="btn-skeuo scan-filter-btn" style="padding:5px 11px; font-size:11px;">Pass</button>
+                  <button type="button" data-filter="SKIP" class="btn-skeuo scan-filter-btn" style="padding:5px 11px; font-size:11px;">Skipped / Info</button>
+                </div>
+              </div>
+              <div id="findings-container" style="display:flex; flex-direction:column; gap:10px;"></div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 3: TOPOLOGY
+               =============================================================== -->
+          <section id="view-topology" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Topology</h1>
+                <p class="page-subtitle">Read-only gateway, transit hop trace, VLAN tag, and ARP/neighbor map.</p>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <span id="topo-badge" class="status-pill pill-violet mono">–</span>
+                <label class="skeuo-well" style="display:inline-flex; align-items:center; gap:7px; padding:6px 10px; font-size:11.5px; cursor:pointer;">
+                  <input id="topo-anon-cb" type="checkbox" checked class="netgit-cb" />
+                  <span>Anonymize view</span>
+                </label>
+                <button id="topo-refresh-btn" type="button" class="btn-skeuo">Refresh Neighbors</button>
+                <button id="topo-copy-btn" type="button" class="btn-violet">Copy Anonymized Summary</button>
+              </div>
+            </div>
+
+            <div class="skeuo-card card-pad">
+              <div class="card-kicker" style="margin-bottom:12px;">Live Path Flow</div>
+              <div id="topo-flow" class="topo-flow"></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="font-size:14px; font-weight:700; color:#FFFFFF;">Networking · Path &amp; Hops</span>
+                  <span id="topo-mtu-badge" class="mono" style="font-size:11px; color:var(--violet-soft);">–</span>
+                </div>
+                <div id="topo-hops-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+              </div>
+
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="font-size:14px; font-weight:700; color:#FFFFFF;">Topology · Neighbors &amp; VLAN</span>
+                  <span id="topo-neigh-badge" class="mono" style="font-size:11px; color:var(--pass-color);">0 entries</span>
+                </div>
+                <div id="topo-neighbors-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 4: WATCH MODE
+               =============================================================== -->
+          <section id="view-watch" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Watch Mode</h1>
+                <p class="page-subtitle">Continuous ping &amp; jitter telemetry to isolate intermittent drops.</p>
+              </div>
+            </div>
+
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:14px;">
+              <div class="grid-3">
+                <div style="grid-column: span 2;">
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Targets (comma or space separated)</div>
+                  <input id="watch-targets-input" class="skeuo-input mono" type="text" placeholder="Gateway, 1.1.1.1, 8.8.8.8" />
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Polling Interval</div>
+                  <select id="watch-interval-select" class="skeuo-input">
+                    <option value="1">Every 1 s</option>
+                    <option value="2" selected>Every 2 s</option>
+                    <option value="5">Every 5 s</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div id="watch-verdict" class="skeuo-well" style="padding:8px 12px; font-size:12px; color:var(--text-primary); flex:1; min-width:220px;">
+                  Ready. Press Start Watch to monitor packet loss and jitter.
+                </div>
+                <div style="display:flex; gap:8px;">
+                  <button id="watch-toggle-btn" type="button" class="btn-violet">Start Watch</button>
+                  <button id="watch-clear-btn" type="button" class="btn-skeuo">Clear Feed</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="watch-cards" class="grid-3"></div>
+
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span style="font-weight:600; color:#FFFFFF; font-size:12.5px;">● Live Event Feed</span>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" data-wfilter="all" class="btn-violet watch-filter-btn" style="padding:4px 10px; font-size:11px;">All</button>
+                  <button type="button" data-wfilter="issues" class="btn-skeuo watch-filter-btn" style="padding:4px 10px; font-size:11px;">Drops &amp; Spikes Only</button>
+                </div>
+              </div>
+              <div id="watch-log" class="skeuo-well mono" style="padding:14px; max-height:260px; overflow-y:auto; font-size:11.5px; display:flex; flex-direction:column; gap:6px;">
+                <div style="color:var(--text-secondary);">Waiting for telemetry…</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 5: COMPARE PCS
+               =============================================================== -->
+          <section id="view-compare" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Compare PCs</h1>
+                <p class="page-subtitle">Diff two NetGit JSON reports side-by-side to spot configuration drift.</p>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <span class="card-kicker" style="color:var(--violet-soft);">Baseline PC</span>
+                  <div style="display:flex; gap:6px;">
+                    <button id="cmp-left-curr" type="button" class="btn-skeuo" style="padding:5px 10px; font-size:11px;">Use Current Scan</button>
+                    <button id="cmp-left-open" type="button" class="btn-violet" style="padding:5px 10px; font-size:11px;">Open JSON…</button>
+                  </div>
+                </div>
+                <div id="cmp-left-box" class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">
+                  No baseline report loaded yet.
+                </div>
+              </div>
+
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <span class="card-kicker">Target PC</span>
+                  <div style="display:flex; gap:6px;">
+                    <button id="cmp-right-curr" type="button" class="btn-skeuo" style="padding:5px 10px; font-size:11px;">Use Current Scan</button>
+                    <button id="cmp-right-open" type="button" class="btn-violet" style="padding:5px 10px; font-size:11px;">Open JSON…</button>
+                  </div>
+                </div>
+                <div id="cmp-right-box" class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">
+                  No target report loaded yet.
+                </div>
+              </div>
+            </div>
+
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+              <div id="cmp-message" style="font-size:13px; font-weight:600; color:#FFFFFF;">Load two JSON reports (or one current scan + one saved JSON) to compare.</div>
+              <div id="cmp-table-wrap" class="skeuo-well table-wrap"></div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 6: AI ASSISTANT (INTERACTIVE VIOLET BOT + DIAGNOSTIC CHAT)
+               =============================================================== -->
+          <section id="view-assistant" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">AI Assistant</h1>
+                <p class="page-subtitle">Answers from your latest scan &amp; built-in networking KB. Offline by default.</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button id="ai-tab-chat" type="button" class="btn-violet">Chat</button>
+                <button id="ai-tab-settings" type="button" class="btn-skeuo">Cloud AI Settings</button>
+              </div>
+            </div>
+
+            <!-- Chat Panel -->
+            <div id="ai-chat-panel" class="grid-3">
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; align-items:center; justify-content:space-between; text-align:center; gap:12px;">
+                <div id="bot-stage" class="bot-float" style="cursor:pointer;" title="Click to blink">
+                  <svg id="netgit-bot-svg" width="156" height="156" viewBox="0 0 160 160" fill="none">
+                    <circle cx="80" cy="84" r="58" fill="rgba(147, 51, 234, 0.14)" />
+                    <line x1="80" y1="22" x2="80" y2="38" stroke="#A855F7" stroke-width="4" stroke-linecap="round" />
+                    <circle cx="80" cy="17" r="7" fill="#9333EA" stroke="#E9D5FF" stroke-width="2" />
+                    <g id="bot-head-group">
+                      <rect x="34" y="38" width="92" height="76" rx="26" fill="#23252E" stroke="#9333EA" stroke-width="2.5" />
+                      <rect x="44" y="50" width="72" height="44" rx="16" fill="#111216" stroke="rgba(255,255,255,0.08)" />
+                      <ellipse cx="63" cy="72" rx="10" ry="11" fill="#F5F3FF" />
+                      <circle id="bot-pupil-l" cx="63" cy="72" r="5" fill="#7C3AED" />
+                      <circle id="bot-glint-l" cx="61" cy="70" r="1.8" fill="#FFFFFF" />
+                      <ellipse cx="97" cy="72" rx="10" ry="11" fill="#F5F3FF" />
+                      <circle id="bot-pupil-r" cx="97" cy="72" r="5" fill="#7C3AED" />
+                      <circle id="bot-glint-r" cx="95" cy="70" r="1.8" fill="#FFFFFF" />
+                      <rect id="bot-lid-l" x="52" y="60" width="22" height="24" rx="8" fill="#111216" style="display:none;" />
+                      <rect id="bot-lid-r" x="86" y="60" width="22" height="24" rx="8" fill="#111216" style="display:none;" />
+                      <path d="M71 85 Q80 91 89 85" stroke="#C084FC" stroke-width="2.5" stroke-linecap="round" fill="none" />
+                    </g>
+                    <path d="M50 122 Q80 114 110 122 L116 142 H44 Z" fill="#1B1D23" stroke="rgba(255,255,255,0.07)" />
+                    <circle cx="80" cy="131" r="4" fill="#A855F7" />
+                  </svg>
+                </div>
+
+                <div>
+                  <div style="font-size:14px; font-weight:700; color:#FFFFFF;">NetGit AI</div>
+                  <div id="bot-motion-label" class="mono" style="font-size:11px; color:var(--violet-soft); margin-top:3px;">Cursor gaze &amp; auto-blink active</div>
+                </div>
+
+                <div style="width:100%; display:flex; flex-direction:column; gap:8px;">
+                  <div style="display:flex; gap:6px; justify-content:center;">
+                    <button id="ai-mode-offline" type="button" class="btn-violet" style="flex:1; padding:6px 8px; font-size:11px;">Offline</button>
+                    <button id="ai-mode-cloud" type="button" class="btn-skeuo" style="flex:1; padding:6px 8px; font-size:11px;">Cloud AI</button>
+                  </div>
+                  <div style="display:flex; gap:6px;">
+                    <button id="ai-preview-btn" type="button" class="btn-skeuo" style="flex:1; padding:6px 8px; font-size:11px;">Preview Redacted</button>
+                    <button id="ai-clear-btn" type="button" class="btn-skeuo" style="flex:1; padding:6px 8px; font-size:11px;">Clear Chat</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="skeuo-card card-pad" style="grid-column: span 2; display:flex; flex-direction:column; justify-content:space-between; gap:12px;">
+                <div id="ai-log" class="skeuo-well" style="padding:14px; height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; font-size:12px;"></div>
+
+                <div id="ai-chips" style="display:flex; flex-wrap:wrap; gap:7px;"></div>
+
+                <form id="ai-form" style="display:flex; gap:8px;">
+                  <input id="ai-input" class="skeuo-input" type="text" placeholder="Ask about your scan, latency, DNS, or fix steps..." />
+                  <button id="ai-send-btn" type="submit" class="btn-violet">Send</button>
+                </form>
+              </div>
+            </div>
+
+            <!-- Cloud AI Settings Panel -->
+            <div id="ai-settings-panel" class="skeuo-card card-pad" style="display:none; flex-direction:column; gap:14px;">
+              <div style="font-size:14px; font-weight:700; color:#FFFFFF;">Opt-in Cloud AI Connector</div>
+              <div id="ai-privacy-notice" class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary); line-height:1.5;"></div>
+
+              <div class="grid-3">
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Provider</div>
+                  <select id="ai-provider-sel" class="skeuo-input"></select>
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Model</div>
+                  <input id="ai-model-inp" class="skeuo-input mono" type="text" />
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Endpoint (OpenAI-compatible only)</div>
+                  <input id="ai-endpoint-inp" class="skeuo-input mono" type="text" placeholder="Leave empty for Gemini" />
+                </div>
+              </div>
+
+              <div>
+                <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">API Key (encrypted at rest)</div>
+                <input id="ai-key-inp" class="skeuo-input" type="password" placeholder="Paste your own API key" />
+              </div>
+
+              <label style="display:flex; align-items:center; gap:9px; font-size:12px; cursor:pointer;">
+                <input id="ai-notice-cb" type="checkbox" class="netgit-cb" />
+                <span>I have read and accept the Cloud AI privacy notice (redacted prompt sent on Send).</span>
+              </label>
+
+              <label style="display:flex; align-items:center; gap:9px; font-size:12px; cursor:pointer;">
+                <input id="ai-enable-cb" type="checkbox" class="netgit-cb" />
+                <span>Enable Cloud AI mode in chat</span>
+              </label>
+
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button id="ai-save-btn" type="button" class="btn-violet">Save Settings</button>
+                <button id="ai-delkey-btn" type="button" class="btn-skeuo">Remove API Key</button>
+                <span id="ai-settings-msg" style="font-size:12px; color:var(--text-secondary); align-self:center;"></span>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 7: NMAP SCANNER
+               =============================================================== -->
+          <section id="view-nmap" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Nmap Scanner</h1>
+                <p class="page-subtitle">Host discovery, service versions &amp; vulnerability scripts via your installed Nmap.</p>
+              </div>
+            </div>
+
+            <div id="nmap-guide" class="skeuo-card card-pad" style="display:none; border-color:var(--warn-border); gap:10px; flex-direction:column;">
+              <div style="font-size:14px; font-weight:700; color:var(--warn-color);">Nmap is not installed on this PC</div>
+              <div style="font-size:12px; color:var(--text-secondary);">Install Nmap externally (keep Npcap selected on Windows), then click Re-detect.</div>
+              <div id="nmap-install-cmd" class="skeuo-well cmd-box mono"></div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button id="nmap-download-btn" type="button" class="btn-violet">Open Download Page</button>
+                <button id="nmap-copy-cmd-btn" type="button" class="btn-skeuo">Copy Install Command</button>
+                <button id="nmap-redetect-btn" type="button" class="btn-skeuo">Re-detect</button>
+              </div>
+            </div>
+
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:14px;">
+              <div class="grid-3">
+                <div style="grid-column: span 2;">
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Target Host / CIDR / Last-Octet Range</div>
+                  <div style="display:flex; gap:8px;">
+                    <input id="nmap-target-inp" class="skeuo-input mono" type="text" placeholder="192.168.1.0/24 or 10.0.0.1-50" />
+                    <button id="nmap-subnet-btn" type="button" class="btn-skeuo">Use My Subnet</button>
+                  </div>
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Scan Profile</div>
+                  <select id="nmap-profile-sel" class="skeuo-input"></select>
+                </div>
+              </div>
+
+              <div id="nmap-profile-desc" style="font-size:11.5px; color:var(--text-secondary);"></div>
+
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div style="display:flex; gap:16px; flex-wrap:wrap;">
+                  <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
+                    <input id="nmap-auth-cb" type="checkbox" class="netgit-cb" />
+                    <span>I am authorized to scan these targets</span>
+                  </label>
+                  <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
+                    <input id="nmap-anon-cb" type="checkbox" checked class="netgit-cb" />
+                    <span>Anonymize CSV export</span>
+                  </label>
+                </div>
+                <div style="display:flex; gap:8px;">
+                  <button id="nmap-run-btn" type="button" class="btn-violet">Start Nmap Scan</button>
+                  <button id="nmap-stop-btn" type="button" class="btn-skeuo" disabled>Cancel</button>
+                  <button id="nmap-csv-btn" type="button" class="btn-skeuo" disabled>Export CSV…</button>
+                </div>
+              </div>
+
+              <div class="progress-track">
+                <div id="nmap-bar" class="progress-fill-violet" style="width:0%;"></div>
+              </div>
+              <div id="nmap-status" class="mono" style="font-size:11.5px; color:var(--text-secondary);">Ready.</div>
+
+              <div id="nmap-results-wrap" class="skeuo-well table-wrap" style="max-height:280px; overflow-y:auto;"></div>
+              <pre id="nmap-console" class="skeuo-well mono" style="padding:12px; font-size:11px; color:#DDD6FE; overflow-x:auto; display:none;"></pre>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 8: WIRESHARK / TSHARK
+               =============================================================== -->
+          <section id="view-wireshark" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Wireshark / TShark</h1>
+                <p class="page-subtitle">Controlled non-promiscuous packet capture &amp; plain-English packet analysis.</p>
+              </div>
+            </div>
+
+            <div id="ws-guide" class="skeuo-card card-pad" style="display:none; border-color:var(--warn-border); gap:10px; flex-direction:column;">
+              <div style="font-size:14px; font-weight:700; color:var(--warn-color);">Wireshark (tshark / dumpcap) was not found</div>
+              <div style="font-size:12px; color:var(--text-secondary);">Install Wireshark externally with TShark and Npcap, then click Re-detect.</div>
+              <div id="ws-install-cmd" class="skeuo-well cmd-box mono"></div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button id="ws-download-btn" type="button" class="btn-violet">Open Download Page</button>
+                <button id="ws-copy-cmd-btn" type="button" class="btn-skeuo">Copy Install Command</button>
+                <button id="ws-redetect-btn" type="button" class="btn-skeuo">Re-detect</button>
+              </div>
+            </div>
+
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:14px;">
+              <div class="grid-3">
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Capture Interface</div>
+                  <div style="display:flex; gap:6px;">
+                    <select id="ws-iface-sel" class="skeuo-input"></select>
+                    <button id="ws-refresh-ifaces" type="button" class="btn-skeuo">Refresh</button>
+                  </div>
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Preset Filter</div>
+                  <select id="ws-filter-sel" class="skeuo-input"></select>
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Duration</div>
+                  <select id="ws-duration-sel" class="skeuo-input"></select>
+                </div>
+              </div>
+
+              <div id="ws-filter-hint" style="font-size:11.5px; color:var(--text-secondary);"></div>
+
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
+                  <input id="ws-auth-cb" type="checkbox" class="netgit-cb" />
+                  <span>I am authorized to capture traffic on this network</span>
+                </label>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button id="ws-start-btn" type="button" class="btn-violet">Start Capture</button>
+                  <button id="ws-stop-btn" type="button" class="btn-skeuo" disabled>Stop</button>
+                  <button id="ws-open-btn" type="button" class="btn-skeuo" disabled>Open in Wireshark</button>
+                  <button id="ws-save-btn" type="button" class="btn-skeuo" disabled>Save .pcap As…</button>
+                  <button id="ws-del-btn" type="button" class="btn-skeuo" disabled>Delete Capture</button>
+                </div>
+              </div>
+
+              <div class="progress-track">
+                <div id="ws-bar" class="progress-fill-violet" style="width:0%;"></div>
+              </div>
+              <div id="ws-status" class="mono" style="font-size:11.5px; color:var(--text-secondary);">Ready. Captures are temporary and stored privately.</div>
+
+              <div id="ws-insights" style="display:flex; flex-direction:column; gap:8px;"></div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 9: API CONNECTORS
+               =============================================================== -->
+          <section id="view-connectors" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">API Connectors</h1>
+                <p class="page-subtitle">Optional opt-in integrations encrypted at rest. Nothing leaves this PC until configured &amp; triggered.</p>
+              </div>
+            </div>
+
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:14px;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" data-ctab="threats" class="btn-violet conn-tab-btn">Threat Intel</button>
+                <button type="button" data-ctab="alerts" class="btn-skeuo conn-tab-btn">Alerts</button>
+                <button type="button" data-ctab="sync" class="btn-skeuo conn-tab-btn">Cloud Sync</button>
+              </div>
+
+              <!-- Threat Intel Tab -->
+              <div id="conn-panel-threats" class="conn-panel" style="display:flex; flex-direction:column; gap:12px;">
+                <div style="font-size:12px; color:var(--text-secondary);">Checks active external IP connections against AbuseIPDB and VirusTotal. Keys are encrypted locally (DPAPI on Windows / private keyring on Linux).</div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">AbuseIPDB API Key</div>
+                  <input id="conn-abuse-inp" class="skeuo-input" type="password" placeholder="Paste your AbuseIPDB API key" />
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">VirusTotal API Key</div>
+                  <input id="conn-vt-inp" class="skeuo-input" type="password" placeholder="Paste your VirusTotal API key" />
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button id="conn-threats-check" type="button" class="btn-violet">Check Active Connections</button>
+                  <button id="conn-threats-cancel" type="button" class="btn-skeuo" disabled>Cancel</button>
+                  <button id="conn-threats-save" type="button" class="btn-skeuo">Save Keys</button>
+                  <button id="conn-threats-clear" type="button" class="btn-skeuo">Remove Keys</button>
+                </div>
+                <div id="conn-threats-status" style="font-size:12px; color:var(--text-secondary);"></div>
+                <div id="conn-threats-results" style="display:flex; flex-direction:column; gap:8px;"></div>
+              </div>
+
+              <!-- Alerts Tab -->
+              <div id="conn-panel-alerts" class="conn-panel" style="display:none; flex-direction:column; gap:12px;">
+                <div style="font-size:12px; color:var(--text-secondary);">Post critical scan summaries to Slack, Microsoft Teams, or any HTTPS webhook.</div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Webhook URL (HTTPS)</div>
+                  <input id="conn-wh-inp" class="skeuo-input" type="password" placeholder="hooks.slack.com/services/..." />
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
+                  <input id="conn-alert-auto" type="checkbox" class="netgit-cb" />
+                  <span>Auto-send alert when scan finds failed checks</span>
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
+                  <input id="conn-alert-anon" type="checkbox" class="netgit-cb" />
+                  <span>Anonymize hostname, user, IPs &amp; MACs in alert payload</span>
+                </label>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button id="conn-alert-save" type="button" class="btn-violet">Save Webhook</button>
+                  <button id="conn-alert-test" type="button" class="btn-skeuo">Send Test Alert</button>
+                  <button id="conn-alert-send" type="button" class="btn-skeuo">Send Latest Report</button>
+                  <button id="conn-alert-clear" type="button" class="btn-skeuo">Remove Webhook</button>
+                </div>
+                <div id="conn-alerts-status" style="font-size:12px; color:var(--text-secondary);"></div>
+              </div>
+
+              <!-- Cloud Sync Tab -->
+              <div id="conn-panel-sync" class="conn-panel" style="display:none; flex-direction:column; gap:12px;">
+                <div style="font-size:12px; color:var(--text-secondary);">Insert anonymized reports into your own Supabase project table (publishable/anon insert-only key required; secret keys are refused).</div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Supabase Project URL</div>
+                  <input id="conn-supa-url" class="skeuo-input mono" type="text" placeholder="yourproject.supabase.co (HTTPS URL)" />
+                </div>
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Publishable / Anon Key</div>
+                  <input id="conn-supa-key" class="skeuo-input" type="password" placeholder="sb_publishable_... or anon JWT" />
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
+                  <input id="conn-sync-auto" type="checkbox" class="netgit-cb" />
+                  <span>Auto-sync report after every scan</span>
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
+                  <input id="conn-sync-anon" type="checkbox" checked class="netgit-cb" />
+                  <span>Anonymize synced reports (recommended)</span>
+                </label>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button id="conn-sync-save" type="button" class="btn-violet">Save Sync Settings</button>
+                  <button id="conn-sync-test" type="button" class="btn-skeuo">Test Connection</button>
+                  <button id="conn-sync-send" type="button" class="btn-skeuo">Sync Latest Report</button>
+                  <button id="conn-sync-clear" type="button" class="btn-skeuo">Remove Sync</button>
+                </div>
+                <div id="conn-sync-status" style="font-size:12px; color:var(--text-secondary);"></div>
+                <details class="skeuo-well" style="padding:10px 12px;">
+                  <summary style="cursor:pointer; font-size:12px; font-weight:600; color:var(--violet-soft);">View Supabase Insert-Only Setup SQL</summary>
+                  <pre id="conn-supa-sql" class="mono" style="margin-top:8px; font-size:11px; color:var(--text-primary); overflow-x:auto;"></pre>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 10: EXPORT & REPORTS + SHA-256 VERIFIER
+               =============================================================== -->
+          <section id="view-export" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Export &amp; Reports</h1>
+                <p class="page-subtitle">Default-anonymized executive reports and local SHA-256 release verification.</p>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+                <div style="font-size:14px; font-weight:700; color:#FFFFFF;">Diagnostic Report Export</div>
+                <label class="skeuo-well" style="display:flex; align-items:center; gap:9px; padding:11px 12px; cursor:pointer;">
+                  <input id="export-anon-cb" type="checkbox" checked class="netgit-cb" />
+                  <span style="font-size:12px;">Anonymize sensitive data (host, user, domain, Wi-Fi name, IPs, MACs)</span>
+                </label>
+
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" data-export="pdf" class="btn-violet export-btn">Export PDF</button>
+                  <button type="button" data-export="html" class="btn-violet export-btn">Export HTML</button>
+                  <button type="button" data-export="txt" class="btn-skeuo export-btn">Export TXT</button>
+                  <button type="button" data-export="json" class="btn-skeuo export-btn">Export JSON</button>
+                  <button id="export-copy-btn" type="button" class="btn-skeuo">Copy Text</button>
+                  <button id="export-open-btn" type="button" class="btn-skeuo" style="display:none;">Open Last Export</button>
+                </div>
+
+                <div id="export-status" style="font-size:11.5px; color:var(--text-secondary);">
+                  Applies to every format; JSON works with Compare PCs. Review before sharing.
+                </div>
+
+                <pre id="export-preview" class="skeuo-well mono" style="padding:12px; font-size:11px; color:var(--pass-color); max-height:280px; overflow:auto; white-space:pre;">Run a Full 360° Scan to preview and export a report.</pre>
+              </div>
+
+              <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+                <div style="font-size:14px; font-weight:700; color:#FFFFFF;">SHA-256 Download Verifier</div>
+                <p style="font-size:12px; color:var(--text-secondary); line-height:1.45;">
+                  Hashes a downloaded NetGit binary locally and compares against an expected SHA-256 digest or the checksums published on GitHub Releases.
+                </p>
+
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;" class="skeuo-well card-pad">
+                  <span id="verify-file-label" class="mono" style="font-size:11.5px; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">No file chosen</span>
+                  <button id="verify-choose-btn" type="button" class="btn-skeuo">Choose File…</button>
+                </div>
+
+                <div>
+                  <div style="font-size:11px; color:var(--text-secondary); margin-bottom:5px;">Expected SHA-256 (optional — leave empty to fetch GitHub release checksums)</div>
+                  <input id="sha-exp" class="skeuo-input mono" type="text" placeholder="Optional 64-character hex digest" />
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <button id="sha-check-btn" type="button" class="btn-violet">Verify Download</button>
+                  <span id="sha-badge" class="status-pill pill-info mono">WAITING</span>
+                </div>
+
+                <div id="verify-msg" class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-primary); display:none; flex-direction:column; gap:6px;">
+                  <div id="verify-verdict-text"></div>
+                  <div id="verify-digest-text" class="mono" style="font-size:11px; color:var(--text-secondary); word-break:break-all;"></div>
+                </div>
+
+                <div class="skeuo-well" style="padding:11px 12px; font-size:11px; color:var(--text-secondary); line-height:1.45;">
+                  If Windows SmartScreen warns on unsigned releases after a <strong style="color:var(--pass-color);">VERIFIED</strong> match, choose <em>More info &gt; Run anyway</em>. On Linux run <span class="mono">chmod +x netgit-linux-x86_64</span>.
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 NetGit - Windows Network Diagnostic & AI Troubleshooting Advisor
 END USER LICENSE AGREEMENT AND PRIVACY POLICY
-Version 5.1
+Version 5.2
 
 Copyright (c) 2026 Siyas (siyaskc). All rights reserved.
 

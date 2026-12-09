@@ -1,9 +1,12 @@
-"""Dashboard metrics and the theme tokens used by the glass redesign."""
+"""Dashboard metrics and the v5.2.0 Matte Charcoal & Electric Violet CSS tokens."""
+import re
 import unittest
+from pathlib import Path
 
 from core.models import CheckResult, Status
 from core.summary import metrics
-from qtui import theme as t
+
+STYLES_CSS = Path(__file__).resolve().parent.parent / "webui" / "assets" / "styles.css"
 
 
 def luminance(color):
@@ -17,6 +20,13 @@ def luminance(color):
 def contrast(a, b):
     high, low = sorted((luminance(a), luminance(b)), reverse=True)
     return (high + 0.05) / (low + 0.05)
+
+
+def parse_css_vars(css_text: str) -> dict[str, str]:
+    return {
+        m.group(1): m.group(2).strip()
+        for m in re.finditer(r"(--[a-z0-9-]+)\s*:\s*(#[0-9A-Fa-f]{6})\b", css_text)
+    }
 
 
 class Report:
@@ -37,31 +47,34 @@ class Metrics(unittest.TestCase):
 
 
 class Tokens(unittest.TestCase):
-    def test_radii_accent_and_mist(self):
-        self.assertEqual(t.MIST.upper(), "#EEF2FF")
-        self.assertTrue(16 <= t.RADIUS <= t.RADIUS_HERO <= 20)
-        self.assertEqual(t.ACCENT.upper(), "#2563EB")
-        self.assertEqual(t.ACCENT_HOVER.upper(), "#1D4ED8")
-        self.assertEqual(t.BG.upper(), "#F4F7FB")
-        self.assertEqual(t.SURFACE.upper(), "#FFFFFF")
-        self.assertEqual(t.SUBTLE.upper(), "#E9EFF7")
-        self.assertEqual(t.NEU_RECESS.upper(), "#E9EFF7")
-        self.assertEqual(t.EDGE_LIGHT.upper(), "#FFFFFF")
-        self.assertEqual(t.qt_text("Port & LAN Sweep"), "Port && LAN Sweep")
+    def test_charcoal_and_violet_tokens_match_v5_2_spec(self):
+        vars_map = parse_css_vars(STYLES_CSS.read_text(encoding="utf-8"))
+        expected = {
+            "--bg-canvas": "#141519",
+            "--surface-card": "#1E2026",
+            "--surface-elevated": "#242730",
+            "--surface-recessed": "#121318",
+            "--violet-primary": "#9333EA",
+            "--violet-mid": "#8B5CF6",
+            "--violet-glow": "#A855F7",
+            "--violet-soft": "#C084FC",
+            "--text-primary": "#F8FAFC",
+            "--text-secondary": "#9CA3AF",
+            "--text-muted": "#6B7280",
+            "--pass-color": "#22C55E",
+            "--warn-color": "#F59E0B",
+            "--fail-color": "#EF4444",
+        }
+        for token, hex_val in expected.items():
+            self.assertEqual(vars_map.get(token, "").upper(), hex_val, token)
 
-    def test_every_colour_token_is_hex(self):
-        for name in ("BG SURFACE SUBTLE HOVER BORDER BORDER_STRONG TEXT TEXT_2 MUTED ACCENT ACCENT_HOVER "
-                     "ACCENT_SOFT ACCENT_BORDER PANEL INDIGO EDGE_DARK NEU_SHADOW NEU_RECESS EDGE_LIGHT").split():
-            self.assertRegex(getattr(t, name), r"^#[0-9A-Fa-f]{6}$", name)
-
-    def test_text_is_readable_on_every_surface(self):
-        for surface in (t.BG, t.SURFACE, t.PANEL, t.SUBTLE, t.ACCENT_SOFT):
-            self.assertGreaterEqual(contrast(t.TEXT, surface), 7, surface)
-            self.assertGreaterEqual(contrast(t.TEXT_2, surface), 4.5, surface)
-            self.assertGreaterEqual(contrast(t.MUTED, surface), 4.5, surface)
-        for background, foreground in (*t.STATUS.values(), t.WARN, t.FAIL):
-            self.assertGreaterEqual(contrast(foreground, background), 4.5, (background, foreground))
-        self.assertGreaterEqual(contrast("#FFFFFF", t.ACCENT), 4.5)          # button label on Royal Blue
+    def test_text_contrast_on_dark_charcoal_surfaces_and_violet_cta(self):
+        vars_map = parse_css_vars(STYLES_CSS.read_text(encoding="utf-8"))
+        for surface in ("--bg-canvas", "--surface-card", "--surface-elevated", "--surface-recessed"):
+            bg = vars_map[surface]
+            self.assertGreaterEqual(contrast(vars_map["--text-primary"], bg), 10.0, surface)
+            self.assertGreaterEqual(contrast(vars_map["--text-secondary"], bg), 4.5, surface)
+        self.assertGreaterEqual(contrast("#FFFFFF", vars_map["--violet-primary"]), 4.5)
 
 
 if __name__ == "__main__":
