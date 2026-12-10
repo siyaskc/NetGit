@@ -68,6 +68,44 @@ EXCLUDES = (
     "xmlrpc", "curses",
 )
 
+# C++ / compiler runtime libraries excluded from the Linux bundle so the binary binds against
+# the host OS's newer libstdc++.so.6 (required for CXXABI_1.3.15+ / libwebkit2gtk-4.1 on Kali/Debian).
+LINUX_EXCLUDED_BINS = ("libstdc++.so", "libgcc_s.so")
+
+
+def is_excluded_linux_binary(entry_name: str) -> bool:
+    """Return True when a PyInstaller binary TOC name belongs in LINUX_EXCLUDED_BINS."""
+    base = os.path.basename(str(entry_name).replace("\\", "/")).lower()
+    return any(base == prefix or base.startswith(f"{prefix}.") for prefix in LINUX_EXCLUDED_BINS)
+
+
+def filter_linux_binaries(entries: list) -> list:
+    """Strip host-incompatible C++ runtime libraries from a PyInstaller binary TOC list."""
+    return [entry for entry in entries if not (entry and is_excluded_linux_binary(entry[0]))]
+
+
+def patch_linux_spec(spec_text: str) -> str:
+    """Filter stale build-runner C++ runtime libraries out of a generated Linux .spec file."""
+    marker = "pyz = PYZ(a.pure)"
+    if marker not in spec_text:
+        raise ValueError(f"Expected {marker!r} in PyInstaller spec")
+    if "_NETGIT_EXCLUDED_LINUX_BINS" in spec_text:
+        return spec_text
+    guard = (
+        "_NETGIT_EXCLUDED_LINUX_BINS = ('libstdc++.so', 'libgcc_s.so')\n"
+        "a.binaries = [\n"
+        "    b for b in a.binaries\n"
+        "    if not any(\n"
+        "        os.path.basename(b[0].replace('\\\\', '/')).lower() == p\n"
+        "        or os.path.basename(b[0].replace('\\\\', '/')).lower().startswith(p + '.')\n"
+        "        for p in _NETGIT_EXCLUDED_LINUX_BINS\n"
+        "    )\n"
+        "]\n"
+    )
+    if "import os\n" not in spec_text:
+        spec_text = "import os\n" + spec_text
+    return spec_text.replace(marker, f"{guard}{marker}", 1)
+
 
 def pyinstaller_args(target: str = "windows", onedir: bool = False) -> list[str]:
     sep = os.pathsep
@@ -137,7 +175,18 @@ def build_linux() -> None:
     except ImportError as exc:
         raise SystemExit(f"Missing dependency ({exc}). Run: pip install -r requirements.txt")
     make_icon()
-    PyInstaller.__main__.run(pyinstaller_args("linux"))
+    WORK.mkdir(exist_ok=True)
+    parser = PyInstaller.__main__.generate_parser()
+    parsed = parser.parse_args(pyinstaller_args("linux"))
+    spec_path = Path(PyInstaller.__main__.run_makespec(**vars(parsed)))
+    spec_path.write_text(patch_linux_spec(spec_path.read_text(encoding="utf-8")), encoding="utf-8")
+    PyInstaller.__main__.run([
+        str(spec_path),
+        "--noconfirm",
+        "--clean",
+        "--distpath", str(ROOT / "dist"),
+        "--workpath", str(WORK),
+    ])
     if not LINUX_BIN.exists():
         raise SystemExit(f"Build failed: {LINUX_BIN.name} was not created.")
     LINUX_BIN.chmod(0o755)

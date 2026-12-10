@@ -20,6 +20,39 @@ _LINUX_SYSTEM_LIB_DIRS = (
     "/usr/lib64",
     "/usr/lib",
 )
+_LINUX_LIBSTDCPP_PATHS = (
+    "/usr/lib/x86_64-linux-gnu/libstdc++.so.6",
+    "/lib/x86_64-linux-gnu/libstdc++.so.6",
+    "/usr/lib64/libstdc++.so.6",
+)
+
+
+def ensure_linux_libstdcpp(execv_fn=os.execv) -> bool:
+    """In frozen Linux binaries, preload the host libstdc++.so.6 once before WebKit2GTK loads.
+
+    Older build-runner libstdc++ versions lack newer CXXABI symbols required by host WebKit/ICU.
+    """
+    if not osinfo.IS_LINUX or not (getattr(sys, "frozen", False) or osinfo.frozen()):
+        return False
+    if os.environ.get("_NETGIT_LIBSTDCPP_PRELOADED") == "1":
+        return False
+    if os.environ.get("NETGIT_BROWSER_UI") == "1":
+        return False
+    existing = os.environ.get("LD_PRELOAD", "")
+    if "libstdc++.so.6" in existing:
+        os.environ["_NETGIT_LIBSTDCPP_PRELOADED"] = "1"
+        return False
+    host_lib = next((path for path in _LINUX_LIBSTDCPP_PATHS if os.path.isfile(path)), None)
+    if not host_lib:
+        return False
+    os.environ["_NETGIT_LIBSTDCPP_PRELOADED"] = "1"
+    os.environ["LD_PRELOAD"] = f"{host_lib}:{existing}" if existing else host_lib
+    try:
+        argv = sys.argv if sys.argv else [sys.executable]
+        execv_fn(sys.executable, argv)
+        return True
+    except OSError:
+        return False
 
 
 def _configure_linux_env() -> None:
@@ -273,9 +306,23 @@ def run_browser_fallback(
         server.stop()
 
 
+def _linux_fallback_errors(webview_exc: type[BaseException]) -> tuple[type[BaseException], ...]:
+    """Exception classes that mean native Linux WebView/GTK cannot start cleanly."""
+    errors: list[type[BaseException]] = [webview_exc, OSError, RuntimeError]
+    try:
+        from gi.repository import GLib
+        if isinstance(GLib.GError, type) and issubclass(GLib.GError, BaseException):
+            errors.append(GLib.GError)
+    except Exception:
+        pass
+    return tuple(errors)
+
+
 def main(argv=None) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
     instance.announce()
+    if "--browser" not in args:
+        ensure_linux_libstdcpp()
     _configure_linux_env()
 
     if "--browser" in args or os.environ.get("NETGIT_BROWSER_UI") == "1":
@@ -292,6 +339,7 @@ def main(argv=None) -> int:
     except Exception:
         WebViewException = RuntimeError  # type: ignore[misc,assignment]
 
+    fallback_errors = _linux_fallback_errors(WebViewException)
     api = None
     try:
         _, api = create_shell()
@@ -306,7 +354,7 @@ def main(argv=None) -> int:
             icon=_select_icon(),
         )
         return 0
-    except WebViewException as exc:
+    except fallback_errors as exc:
         if api is not None:
             api.shutdown()
         if osinfo.IS_LINUX:
@@ -315,7 +363,11 @@ def main(argv=None) -> int:
     except Exception as exc:
         if api is not None:
             api.shutdown()
-        if osinfo.IS_LINUX and ("WebKit2" in str(exc) or "qtpy" in str(exc) or "WebView" in type(exc).__name__):
+        if osinfo.IS_LINUX and (
+            type(exc).__name__ in ("GError", "WebViewException")
+            or any(token in str(exc) for token in ("WebKit2", "qtpy", "libwebkit", "CXXABI"))
+            or "WebView" in type(exc).__name__
+        ):
             return run_browser_fallback(reason=str(exc))
         raise
     finally:

@@ -1,4 +1,4 @@
-/* NetGit v5.2.3 Desktop Client (100% local offline JS wired to pywebview js_api) */
+/* NetGit v5.2.4 Desktop Client (100% local offline JS wired to pywebview js_api) */
 (() => {
   'use strict';
 
@@ -1662,7 +1662,7 @@
         } else {
           st.textContent = 'Up to date';
           st.style.color = 'var(--pass-color)';
-          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.3'} is up to date.`);
+          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.4'} is up to date.`);
         }
         break;
       }
