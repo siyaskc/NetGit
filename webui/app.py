@@ -200,27 +200,127 @@ def create_endpoint_window(bridge, hidden: bool = False):
     return win
 
 
+def _linux_gui_available() -> bool:
+    """True when Linux has a display server plus WebKit2GTK or qtpy/Qt installed for pywebview."""
+    if not osinfo.IS_LINUX:
+        return True
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    try:
+        import gi
+        repo = gi.Repository.get_default()
+        webkit_versions = list(repo.enumerate_versions("WebKit2"))
+        gtk_versions = list(repo.enumerate_versions("Gtk"))
+        if any(v in webkit_versions for v in ("4.1", "4.0")) and "3.0" in gtk_versions:
+            return True
+    except Exception:
+        pass
+    try:
+        import importlib.util
+        if importlib.util.find_spec("qtpy") is not None:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def run_browser_fallback(
+    bridge=None,
+    *,
+    reason: str = "",
+    open_browser: bool = True,
+    stop_event=None,
+) -> int:
+    """Serve NetGit UI over a localhost token-authenticated HTTP bridge and open the default browser."""
+    from .bridge import NetGitBridge
+    from .browser_server import LocalBrowserServer, has_graphical_session, open_browser_url
+
+    api = bridge or NetGitBridge()
+    server = LocalBrowserServer(api)
+    try:
+        url = server.start()
+        gui_session = has_graphical_session()
+        opened = open_browser_url(url) if (open_browser and gui_session) else False
+        if not gui_session and not opened:
+            print(
+                "NetGit: No graphical WebView or browser session is available here.\n"
+                "Optional native window packages on Debian/Ubuntu/Kali: "
+                "sudo apt install -y python3-gi gir1.2-webkit2-4.1\n"
+                "For terminal diagnostics run 'python cli.py' or verify a build with '--self-test'.",
+                file=sys.stderr,
+            )
+            return 1
+
+        if reason:
+            print(f"[NetGit] {reason}", file=sys.stderr)
+        if opened:
+            print(f"[NetGit] Local browser UI opened: {url}", file=sys.stderr)
+        else:
+            print(f"[NetGit] Open this local URL in your browser: {url}", file=sys.stderr)
+        if osinfo.IS_LINUX:
+            print(
+                "[NetGit] Optional native desktop window package: "
+                "sudo apt install -y python3-gi gir1.2-webkit2-4.1",
+                file=sys.stderr,
+            )
+        print("[NetGit] Press Ctrl+C to stop.", file=sys.stderr)
+        try:
+            server.wait(stop_event)
+        except KeyboardInterrupt:
+            pass
+        return 0
+    finally:
+        server.stop()
+
+
 def main(argv=None) -> int:
-    _ = argv
+    args = sys.argv[1:] if argv is None else list(argv)
     instance.announce()
     _configure_linux_env()
-    import webview
 
-    _, api = create_shell()
-    gui = "gtk" if osinfo.IS_LINUX else None
-    debug = bool(os.environ.get("NETGIT_DEBUG"))
-    if debug:
-        webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = False
+    if "--browser" in args or os.environ.get("NETGIT_BROWSER_UI") == "1":
+        return run_browser_fallback(reason="Launching local browser UI mode (--browser).")
+
+    if osinfo.IS_LINUX and not _linux_gui_available():
+        return run_browser_fallback(
+            reason="Desktop WebKit2GTK / Qt bindings were not found; falling back to local browser UI."
+        )
+
+    import webview
     try:
+        from webview.errors import WebViewException
+    except Exception:
+        WebViewException = RuntimeError  # type: ignore[misc,assignment]
+
+    api = None
+    try:
+        _, api = create_shell()
+        gui = "gtk" if osinfo.IS_LINUX else None
+        debug = bool(os.environ.get("NETGIT_DEBUG"))
+        if debug:
+            webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = False
         webview.start(
             gui=gui,
             debug=debug,
             private_mode=True,
             icon=_select_icon(),
         )
+        return 0
+    except WebViewException as exc:
+        if api is not None:
+            api.shutdown()
+        if osinfo.IS_LINUX:
+            return run_browser_fallback(reason=str(exc))
+        raise
+    except Exception as exc:
+        if api is not None:
+            api.shutdown()
+        if osinfo.IS_LINUX and ("WebKit2" in str(exc) or "qtpy" in str(exc) or "WebView" in type(exc).__name__):
+            return run_browser_fallback(reason=str(exc))
+        raise
     finally:
-        api.shutdown()
-    return 0
+        if api is not None:
+            api.shutdown()
 
 
 if __name__ == "__main__":

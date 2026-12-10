@@ -172,7 +172,16 @@ def _can_export(report, analysis) -> bool:
 
 
 def main() -> int:
-    if "--self-test" in sys.argv[1:]:
+    args = sys.argv[1:]
+    if "-h" in args or "--help" in args:
+        print(
+            "NetGit desktop diagnostics\n"
+            "  netgit              Launch desktop UI (automatic browser fallback on Linux if WebKit2/Qt unavailable)\n"
+            "  netgit --browser    Launch NetGit UI directly in the default web browser\n"
+            "  netgit --self-test  Run automated window/scan/export verification and exit"
+        )
+        return 0
+    if "--self-test" in args:
         return self_test()
     from core import osinfo
     if not osinfo.SUPPORTED:
@@ -183,7 +192,7 @@ def main() -> int:
     except ImportError as exc:
         print(f"Missing dependency ({exc}). Run: pip install -r requirements.txt", file=sys.stderr)
         return 1
-    return run()
+    return run(args)
 
 
 if __name__ == "__main__":

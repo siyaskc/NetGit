@@ -1,3 +1,12 @@
+## NetGit 5.2.3
+
+**Out-of-the-box Linux launch without WebKit2GTK/Qt via automatic session-authenticated local browser fallback.**
+
+### What's new in 5.2.3
+
+- **Automatic Linux Browser Fallback (`webui/app.py`, `webui/browser_server.py`):** When GTK/`WebKit2` or `Qt` Python bindings are unavailable (such as fresh Kali Linux or minimal distributions) or `webview.start()` raises `WebViewException`, NetGit now catches it cleanly without raw tracebacks, starts a token-protected loopback server on `127.0.0.1`, and opens the complete UI (including Endpoint Security window, Topology, Watch Board, Nmap/TShark, AI Assistant, and file upload/download) in the user's default browser.
+- **Explicit Browser Flag & Headless Guidance:** Supports `--browser` / `NETGIT_BROWSER_UI=1` to launch directly in browser mode, and prints clean terminal guidance (`python cli.py` or optional `sudo apt install -y python3-gi gir1.2-webkit2-4.1`) when no display server or browser is available over SSH.
+
 ## NetGit 5.2.2
 
 **Electric Violet three-dot branding, unified desktop chrome, live bottom-rail AI assistant mascot, structural pictorial topology, throughput Watch metrics, styled interactive PDF reports, and dedicated Endpoint Security background runner.**
@@ -95,7 +104,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v5.2.2.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.2.3.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

@@ -60,6 +60,7 @@ class Packaging(unittest.TestCase):
         hidden = {args[i + 1] for i, a in enumerate(args) if a == "--hidden-import"}
         self.assertNotIn("PIL._tkinter_finder", hidden)
         self.assertIn("webui.bridge", hidden)
+        self.assertIn("webui.browser_server", hidden)
         self.assertIn("core.endpoint_check", hidden)
         self.assertIn("webview.platforms.gtk", hidden)
         data_args = [args[i + 1] for i, a in enumerate(args) if a == "--add-data"]
@@ -67,7 +68,7 @@ class Packaging(unittest.TestCase):
         self.assertIn("--uac-admin", build.pyinstaller_args("windows"))
 
     def test_version_is_consistent_everywhere(self):
-        self.assertEqual(__version__, "5.2.2")
+        self.assertEqual(__version__, "5.2.3")
         self.assertEqual(build.SETUP.name, f"NetGit-Setup-v{__version__}.exe")
         for name in ("README.md", "RELEASE_NOTES.md", "installer.iss"):
             self.assertIn(__version__, (ROOT / name).read_text(encoding="utf-8"), name)

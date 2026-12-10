@@ -93,7 +93,7 @@ class ColdStart(unittest.TestCase):
         cold = time.perf_counter() - started
         self.assertLess(cold, STARTUP_LIMIT_S, f"start-up is slow: {cold:.2f} s")
         self.assertEqual(init["app_name"], "NetGit")
-        self.assertEqual(init["version"], "5.2.2")
+        self.assertEqual(init["version"], "5.2.3")
         self.assertIsNone(bridge._snapshot)
 
 

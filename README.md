@@ -53,21 +53,22 @@ flowchart TB
 
 **Windows 10/11 (64-bit)**
 
-1. Download `NetGit-Setup-v5.2.2.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
+1. Download `NetGit-Setup-v5.2.3.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
    (or the portable `netgit.exe`).
 2. Run it, read the License Agreement and Privacy Policy, and choose **I accept the agreement**.
 3. Start NetGit from the Start Menu or Desktop shortcut and approve the Windows administrator (UAC) prompt.
 
-Installing 5.2.2 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
+Installing 5.2.3 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
 
-**Linux (x86-64, desktop; WebKit2GTK / GTK 3 via pywebview)**
+**Linux (x86-64, desktop; WebKit2GTK / GTK 3 or automatic local browser fallback)**
 
 ```bash
 chmod +x netgit-linux-x86_64
+./netgit-linux-x86_64             # opens native WebKit window, or auto-opens local browser UI
 sudo ./netgit-linux-x86_64        # root lets the ARP, firewall and capture checks see everything
 ```
 
-It also runs unprivileged with fewer checks. Config is kept in `~/.config/NetGit` (mode 0700/0600).
+`netgit-linux-x86_64` works out-of-the-box even on systems without `WebKit2GTK` or Qt (such as fresh Kali Linux): if desktop WebView bindings are missing, NetGit automatically starts its token-protected loopback UI and opens it in your default browser (or pass `--browser` / `NETGIT_BROWSER_UI=1` anytime). Optional native window packages on Debian/Ubuntu/Kali: `sudo apt install -y python3-gi gir1.2-webkit2-4.1`. Config is kept in `~/.config/NetGit` (mode 0700/0600).
 
 **Verify before you run.** The executables are not code-signed, so Windows SmartScreen or antivirus software
 may warn about them. Check the download against the published SHA-256 first:
@@ -259,7 +260,7 @@ Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer, then:
 ```powershell
 pip install -r requirements.txt
 python build.py              # dist\netgit.exe
-python build.py --installer  # also Output\NetGit-Setup-v5.2.2.exe
+python build.py --installer  # also Output\NetGit-Setup-v5.2.3.exe
 python build.py --icon-only  # assets\netgit.ico
 ```
 
