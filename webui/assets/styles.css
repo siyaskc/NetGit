@@ -1,14 +1,16 @@
-/* NetGit v5.2.0 — Matte Charcoal-Black & Electric Violet Skeuomorphic Design System
+/* NetGit v5.2.2 — Matte Charcoal-Black & Electric Violet Skeuomorphic Design System
  * 100% local stylesheet, zero external fonts or CDNs.
  */
 
 :root {
   --bg-canvas: #141519;
-  --bg-shell: #18191E;
+  --bg-shell: #141519;
   --surface-card: #1E2026;
   --surface-elevated: #242730;
   --surface-recessed: #121318;
   --bg-recess-deep: #0D0E12;
+  --sidebar-width: 252px;
+  --nav-scale: 1;
 
   --violet-primary: #9333EA;
   --violet-mid: #8B5CF6;
@@ -271,23 +273,23 @@ select.skeuo-input option {
 }
 
 .topbar {
-  height: 60px;
-  min-height: 60px;
-  background: var(--bg-shell);
-  border-bottom: 1px solid var(--border-hairline);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
-  padding: 0 16px;
+  height: 58px;
+  min-height: 58px;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+  padding: 0 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   z-index: 30;
 }
 
 .topbar-left, .topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -295,22 +297,23 @@ select.skeuo-input option {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 4px 10px 4px 4px;
+  padding: 4px 10px 4px 5px;
   border-radius: 14px;
   background: var(--surface-card);
-  border: 1px solid var(--border-hairline);
+  border: 1px solid rgba(168, 85, 247, 0.24);
   box-shadow: -2px -2px 6px var(--spec-highlight), 4px 4px 10px rgba(0, 0, 0, 0.65);
   flex-shrink: 0;
 }
 
 .brand-orb {
-  width: 30px;
-  height: 30px;
+  width: 31px;
+  height: 31px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #9333EA 0%, #6D28D9 100%);
+  background: linear-gradient(145deg, #21232A 0%, #121318 100%);
+  border: 1px solid rgba(168, 85, 247, 0.56);
   display: grid;
   place-items: center;
-  box-shadow: 0 4px 12px rgba(147, 51, 234, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  box-shadow: 0 4px 12px rgba(147, 51, 234, 0.42), inset 0 1px 1px rgba(255, 255, 255, 0.09);
 }
 
 .brand-title {
@@ -339,16 +342,47 @@ select.skeuo-input option {
 }
 
 .ctx-pill {
-  padding: 5px 10px;
+  padding: 4px 9px;
   font-size: 11px;
   color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   gap: 5px;
   white-space: nowrap;
-  max-width: 220px;
+  max-width: 240px;
+  flex-shrink: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Rail & tab size steppers */
+.rail-size-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--surface-recessed);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: inset 2px 2px 6px rgba(0, 0, 0, 0.85);
+}
+
+.rail-step-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 7px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.rail-step-btn:hover {
+  color: #FFFFFF;
+  background: rgba(168, 85, 247, 0.22);
 }
 
 .admin-pill {
@@ -378,35 +412,72 @@ select.skeuo-input option {
   position: relative;
 }
 
-/* Collapsible Left Sidebar */
+/* Collapsible & Resizable Left Sidebar */
 .sidebar {
-  width: 252px;
-  min-width: 252px;
+  width: var(--sidebar-width);
+  min-width: var(--sidebar-width);
   min-height: 0;
-  background: var(--bg-shell);
-  border-right: 1px solid var(--border-hairline);
-  box-shadow: 8px 0 24px rgba(0, 0, 0, 0.45);
+  background: var(--bg-canvas);
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: 6px 0 20px rgba(0, 0, 0, 0.42);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   overflow: hidden;
-  transition: width 210ms cubic-bezier(0.22, 1, 0.36, 1), min-width 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), min-width 180ms cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 25;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.sidebar.resizing {
+  transition: none !important;
+  user-select: none;
+}
+
+.sidebar-resizer {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  z-index: 26;
+  transition: background 140ms ease;
+}
+
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 1px;
+  width: 3px;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.26);
+  transition: background 140ms ease, height 140ms ease;
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer.active::after {
+  background: var(--violet-glow);
+  height: 56px;
+  box-shadow: 0 0 8px rgba(168, 85, 247, 0.65);
 }
 
 .sidebar.collapsed {
-  width: 74px;
-  min-width: 74px;
+  width: 74px !important;
+  min-width: 74px !important;
 }
 
 .sidebar-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 10px;
+  padding: 10px 10px 6px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .nav-group-label {
@@ -427,12 +498,12 @@ select.skeuo-input option {
 
 .nav-btn {
   width: 100%;
-  padding: 9px 11px;
+  padding: calc(8px * var(--nav-scale)) calc(10px * var(--nav-scale));
   border-radius: 14px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: calc(12px * var(--nav-scale));
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -440,6 +511,98 @@ select.skeuo-input option {
   gap: 8px;
   cursor: pointer;
   transition: all 145ms ease;
+}
+
+/* Live Interactive Chat Bot at Bottom of Main Navigation Tabs */
+.sidebar-bot-card {
+  margin: 4px 10px 4px;
+  padding: 9px 10px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #21232C 0%, #17181E 100%);
+  border: 1px solid rgba(168, 85, 247, 0.30);
+  box-shadow: -3px -3px 8px rgba(255, 255, 255, 0.03), 5px 5px 14px rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  text-align: left;
+  width: calc(100% - 20px);
+  color: var(--text-primary);
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+  flex-shrink: 0;
+}
+
+.sidebar-bot-card:hover,
+.sidebar-bot-card.is-near {
+  border-color: rgba(192, 132, 252, 0.65);
+  box-shadow: 0 6px 18px rgba(147, 51, 234, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transform: translateY(-1px);
+}
+
+.sidebar-bot-avatar {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 35%, rgba(168, 85, 247, 0.22), #121318 78%);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  display: grid;
+  place-items: center;
+  overflow: visible;
+}
+
+.sidebar-bot-speech {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bot-greet-pill {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--violet-soft);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transition: color 150ms ease;
+}
+
+.sidebar-bot-card.is-near .bot-greet-pill {
+  color: #FFFFFF;
+}
+
+.sidebar-bot-text {
+  font-size: 10.8px;
+  line-height: 1.3;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.sidebar.collapsed .sidebar-bot-card {
+  justify-content: center;
+  padding: 6px;
+}
+
+.sidebar.collapsed .sidebar-bot-speech {
+  display: none;
+}
+
+.bot-wave-arm {
+  transform-box: fill-box;
+  transform-origin: 18% 25%;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes botWaveHello {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-34deg) translateY(-2px); }
+  50% { transform: rotate(10deg); }
+  75% { transform: rotate(-28deg) translateY(-1px); }
+}
+
+.is-waving .bot-wave-arm {
+  animation: botWaveHello 0.9s ease-in-out infinite;
 }
 
 .sidebar.collapsed .nav-btn {
@@ -566,12 +729,12 @@ select.skeuo-input option {
 }
 
 .workspace-inner {
-  max-width: 1320px;
+  max-width: 1180px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 18px;
-  transition: max-width 200ms ease;
+  transition: max-width 200ms ease, padding 200ms ease;
 }
 
 .workspace-inner.wide-mode {

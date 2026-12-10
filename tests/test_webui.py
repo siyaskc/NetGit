@@ -28,9 +28,37 @@ def _wait_event(events: list, name: str, timeout: float = 15.0):
 
 class OfflineWebAssets(unittest.TestCase):
     def test_zero_external_cdn_links_in_bundled_assets(self):
-        for fname in ("index.html", "styles.css", "app.js"):
+        for fname in ("index.html", "endpoint.html", "styles.css", "app.js"):
             text = (ASSETS / fname).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"https?://", text, re.IGNORECASE), f"external URL in {fname}")
+
+    def test_v522_branding_resizing_bot_topology_watch_and_endpoint_ui(self):
+        html = (ASSETS / "index.html").read_text(encoding="utf-8")
+        ep_html = (ASSETS / "endpoint.html").read_text(encoding="utf-8")
+        css = (ASSETS / "styles.css").read_text(encoding="utf-8")
+        js = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        # 3-dot electric violet logo (no old sunburst lines) + unified topbar background
+        self.assertIn("ng-beam", html)
+        self.assertNotIn("M12 3v3m0 12v3", html)
+        self.assertIn("--bg-shell: #141519", css)
+
+        # Bottom-navigation live assistant bot + exact greeting text
+        self.assertIn('id="sidebar-bot-widget"', html)
+        self.assertIn("Hi, I am your assistant. I am your AI assistant.", html)
+        self.assertIn("botWaveHello", css)
+        self.assertIn("sidebar-bot-widget", js)
+
+        # Resizable sidebar + nav size controls + structural topology + watch speed + endpoint window
+        for el_id in (
+            "nav-size-dec", "nav-size-inc", "nav-size-label", "sidebar-resizer",
+            "topo-device-class", "topo-view-diagram", "topo-diagram-svg",
+            "watch-sum-speed", "watch-sum-jitter", "watch-sum-lat",
+            "view-endpoint", "ep-open-win-btn",
+        ):
+            self.assertIn(f'id="{el_id}"', html)
+        for ep_id in ("ep-start-btn", "ep-cancel-btn", "ep-findings", "ep-log-box"):
+            self.assertIn(f'id="{ep_id}"', ep_html)
 
     def test_title_branding_and_ten_views_present(self):
         html = (ASSETS / "index.html").read_text(encoding="utf-8")
@@ -363,6 +391,97 @@ class BridgeEndToEnd(unittest.TestCase):
         self.assertTrue(prev["ok"])
         self.assertEqual(prev["count"], 2)
         self.assertEqual(prev["services"], ["AbuseIPDB"])
+
+    def test_v522_fast_seed_classification_throughput_pdf_and_endpoint_runner(self):
+        from unittest import mock
+        import core.logo as logo_mod
+        from core.endpoint_check import EndpointJob, locate_tools, parse_endpoint_html
+        from core.export import build_payload
+        from core.report_exporter import render_pdf
+        from core.snapshot import Snapshot
+        from core.topology import classify_device
+        from core.watch import WatchMonitor
+
+        # 1. Electric violet brand icon color
+        self.assertEqual(logo_mod.BRAND, (147, 51, 234))
+
+        # 2. Fast header info seed (non-blocking, preserves lazy _snapshot=None)
+        init = self.bridge.get_initial_state()
+        self.assertEqual(init["version"], "5.2.2")
+        self.assertTrue(init["snapshot"]["hostname"])
+        self.assertTrue(init["endpoint_info"]["available"])
+        self.assertIsNone(self.bridge._snapshot)
+        fast = Snapshot.fast_header_info()
+        self.assertTrue(fast["hostname"])
+
+        # 3. Topology device classification
+        self.assertEqual(classify_device(hostname="GW-ROUTER-01")["kind"], "router")
+        self.assertEqual(classify_device(hostname="DC-SRV01", os_name="Windows Server")["kind"], "server")
+        self.assertEqual(classify_device(hostname="CORP-LAPTOP", adapter="Wi-Fi")["kind"], "laptop")
+        self._run_scan()
+        topo = self.bridge.get_topology(anonymize=False)["topology"]
+        self.assertTrue(topo["device_info"]["label"])
+
+        # 4. Watch throughput calculation across two sample polls
+        mon = WatchMonitor(["1.1.1.1"], self.runner, interval=0.5, track_throughput=True)
+        with mock.patch("core.watch._read_interface_bytes", side_effect=[(1_000_000, 200_000), (2_250_000, 450_000)]):
+            mon.poll_once()
+            time.sleep(0.05)
+            mon.poll_once()
+        self.assertIsNotNone(mon.down_mbps)
+        self.assertGreater(mon.down_mbps, 0.0)
+
+        # 5. Interactive UI-styled PDF generation + link index
+        pdf_bytes = render_pdf(build_payload(self.bridge._report, self.bridge._analysis, anonymize=True))
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+
+        # 6. EndpointCheck tools located, HTML parser extracts findings & PoCs, and background runner runs cleanly
+        tools = locate_tools()
+        self.assertTrue(tools.available)
+        sample_html = (
+            '<h1>Endpoint: TEST-PC</h1>'
+            '<table class="info"><tr><td class="l">IP Address</td><td>10.0.0.5</td>'
+            '<td class="l">Operating System</td><td>Windows 11</td></tr></table>'
+            '<div class="stats"><div class="stat"><b>1</b><span>TOTAL ISSUES</span></div>'
+            '<div class="stat h"><b>1</b><span>HIGH</span></div></div>'
+            '<table class="t fd"><tr class="sHIGH"><td class="id">PC-01</td>'
+            '<td class="nm">SMB signing</td><td><span class="pill HIGH">HIGH</span></td>'
+            '<td>Disabled <span class="ref">[PoC-1]</span></td><td>Enable SMB signing</td></tr></table>'
+            '<div class="poc"><div class="ph">PoC-1 | PC-01 | SMB signing</div>'
+            '<pre>RequireSecuritySignature = False</pre></div>'
+        )
+        parsed = parse_endpoint_html(sample_html)
+        self.assertEqual(parsed["device"]["hostname"], "TEST-PC")
+        self.assertEqual(parsed["severity_counts"]["high"], 1)
+        self.assertEqual(parsed["findings"][0]["poc_text"], "RequireSecuritySignature = False")
+
+        fake_rep = Path(self.folder.name) / "ep_run"
+        fake_rep.mkdir()
+
+        class _FakeProc:
+            def __init__(self, *a, **kw):
+                out_dir = Path(kw["cwd"])
+                (out_dir / "EndpointReport_TEST.html").write_text(sample_html, encoding="utf-8")
+                self.stdout = iter([
+                    "[1/65] BitLocker encryption",
+                    "[65/65] Summary complete",
+                    "RESULT: GOOD 64 | BAD 1 | NOT CHECKED 0",
+                ])
+
+            def wait(self):
+                return 0
+
+            def poll(self):
+                return 0
+
+        with mock.patch("core.osinfo.is_admin", return_value=True), \
+             mock.patch.object(EndpointJob, "run", EndpointJob.run):
+            ep_job = EndpointJob(tools=tools, label="Reception", report_root=fake_rep, popen=_FakeProc)
+            res = ep_job.run()
+            self.assertTrue(res.ok, res.error)
+            self.assertEqual(res.good, 64)
+            self.assertEqual(res.bad, 1)
+            self.assertEqual(res.findings[0]["id"], "PC-01")
 
 
 class LinuxWebViewEnvironment(unittest.TestCase):

@@ -82,6 +82,42 @@ def _configure_linux_env() -> None:
             os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(ld_parts)
 
 
+def _apply_windows_chrome(window) -> None:
+    """Match the Windows 11 native title bar & border color to NetGit's matte charcoal theme."""
+    if not osinfo.IS_WINDOWS:
+        return
+
+    def apply():
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            # pywebview creates the WinForms Form asynchronously before/at shown
+            from webview.platforms import winforms
+            view = winforms.BrowserView.instances.get(window.uid)
+            hwnd = view.Handle.ToInt64() if view is not None else None
+            if not hwnd:
+                hwnd = ctypes.windll.user32.GetActiveWindow()
+            if not hwnd:
+                return
+            dwm = ctypes.windll.dwmapi
+            # 20 = DWMWA_USE_IMMERSIVE_DARK_MODE, 34 = DWMWA_BORDER_COLOR,
+            # 35 = DWMWA_CAPTION_COLOR (#141519 -> BGR 0x00191514),
+            # 36 = DWMWA_TEXT_COLOR (#F8FAFC -> BGR 0x00FCFAF8)
+            dark = wintypes.BOOL(1)
+            caption = wintypes.DWORD(0x00191514)
+            text = wintypes.DWORD(0x00FCFAF8)
+            border = wintypes.DWORD(0x00302724)
+            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 20, ctypes.byref(dark), ctypes.sizeof(dark))
+            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 35, ctypes.byref(caption), ctypes.sizeof(caption))
+            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 36, ctypes.byref(text), ctypes.sizeof(text))
+            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 34, ctypes.byref(border), ctypes.sizeof(border))
+        except Exception:
+            pass
+
+    window.events.shown += lambda: apply()
+
+
 def _select_icon() -> str | None:
     from .paths import icon_path, root_dir
 
@@ -138,9 +174,30 @@ def create_shell(
         text_select=True,
         hidden=hidden,
     )
+    _apply_windows_chrome(window)
     api.attach_window(window)
     window.events.closing += lambda: api.shutdown()
     return window, api
+
+
+def create_endpoint_window(bridge, hidden: bool = False):
+    """Create the dedicated standalone window for Endpoint Security scans & proof details."""
+    import webview
+    from .paths import endpoint_url
+
+    win = webview.create_window(
+        f"{TITLE} — Endpoint Security",
+        url=endpoint_url(),
+        js_api=bridge,
+        width=1140,
+        height=800,
+        min_size=(820, 560),
+        background_color="#141519",
+        text_select=True,
+        hidden=hidden,
+    )
+    _apply_windows_chrome(win)
+    return win
 
 
 def main(argv=None) -> int:

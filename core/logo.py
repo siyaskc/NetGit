@@ -1,4 +1,4 @@
-"""The NetGit mark: three connected network nodes on a blue badge.
+"""The NetGit mark: three connected network nodes on an electric violet badge.
 
 Drawn with Pillow only, so the icon, sidebar and exported reports share one design.
 """
@@ -9,9 +9,10 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 ICON_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
-BRAND = (37, 99, 235)          # #2563EB
-BRAND_LIGHT = (59, 130, 246)   # #3B82F6
-BRAND_DEEP = (29, 78, 216)     # #1D4ED8
+BRAND = (147, 51, 234)          # #9333EA Electric Violet
+BRAND_LIGHT = (168, 85, 247)    # #A855F7 Violet Glow
+BRAND_DEEP = (109, 40, 217)     # #6D28D9 Deep Violet
+BEAM_SOFT = (216, 180, 254)     # #D8B4FE Soft Violet Beam
 NODES = ((0.500, 0.265), (0.255, 0.700), (0.745, 0.700))   # apex, left, right
 
 
@@ -42,16 +43,16 @@ def draw_logo(size: int = 256) -> Image.Image:
         draw.ellipse([x - radius, y - radius, x + radius, y + radius], fill=fill)
 
     if not small:
-        glow = Image.new("RGBA", (s, s), (191, 219, 254, 0))
+        glow = Image.new("RGBA", (s, s), (192, 132, 252, 0))
         glow_draw = ImageDraw.Draw(glow)
         for point in points:
-            circle(glow_draw, point, node_r * 1.55, (191, 219, 254, 190))
+            circle(glow_draw, point, node_r * 1.55, (216, 180, 254, 185))
         glow = glow.filter(ImageFilter.GaussianBlur(s * 0.035))
         badge = Image.alpha_composite(badge, glow)
 
     draw = ImageDraw.Draw(badge)
     for start, end in ((0, 1), (0, 2), (1, 2)):
-        draw.line([points[start], points[end]], fill=(191, 219, 254, 255), width=line_w)
+        draw.line([points[start], points[end]], fill=BEAM_SOFT + (255,), width=line_w)
     for point in points:
         circle(draw, point, node_r, (255, 255, 255, 255))
         if not small:

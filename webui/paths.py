@@ -25,6 +25,14 @@ def index_url() -> str:
     return (web_assets_dir() / "index.html").resolve().as_uri()
 
 
+def endpoint_url() -> str:
+    return (web_assets_dir() / "endpoint.html").resolve().as_uri()
+
+
+def endpoint_tools_dir() -> Path:
+    return root_dir() / "tools" / "endpoint_check"
+
+
 def reduced_motion_enabled() -> bool:
     return (
         os.environ.get("NETGIT_REDUCED_MOTION") == "1"

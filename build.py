@@ -76,6 +76,7 @@ def pyinstaller_args(target: str = "windows", onedir: bool = False) -> list[str]
                      if windows else [])
     hidden_imports = [
         "webview", "bottle", "proxy_tools", "webui.app", "webui.paths", "webui.bridge",
+        "core.endpoint_check",
         *(["webview.platforms.winforms", "webview.platforms.edgechromium", "pythonnet", "clr_loader"]
           if windows else ["webview.platforms.gtk", "gi"]),
     ]
@@ -86,6 +87,9 @@ def pyinstaller_args(target: str = "windows", onedir: bool = False) -> list[str]
         "--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.txt'}{sep}.",
         "--add-data", f"{ROOT / 'licenses'}{sep}licenses",
     ]
+    ep_tools = ROOT / "tools" / "endpoint_check"
+    if ep_tools.is_dir():
+        data_args += ["--add-data", f"{ep_tools}{sep}tools/endpoint_check"]
     if PNG_ICON.is_file():
         data_args += ["--add-data", f"{PNG_ICON}{sep}assets"]
 

@@ -1,4 +1,4 @@
-/* NetGit v5.2.1 Desktop Client (100% local offline JS wired to pywebview js_api) */
+/* NetGit v5.2.2 Desktop Client (100% local offline JS wired to pywebview js_api) */
 (() => {
   'use strict';
 
@@ -25,6 +25,7 @@
         { id: 'nmap', label: 'Nmap Scanner' },
         { id: 'wireshark', label: 'Wireshark / TShark' },
         { id: 'connectors', label: 'API Connectors' },
+        { id: 'endpoint', label: 'Endpoint Security', badgeKey: 'epChecks' },
       ],
     },
     {
@@ -143,6 +144,7 @@
             let badge = '';
             if (item.badgeKey === 'scanCount') badge = String(totalChecks || 23);
             if (item.badgeKey === 'aiMode') badge = state.aiMode === 'cloud' ? 'CLOUD' : 'LOCAL';
+            if (item.badgeKey === 'epChecks') badge = String((state.app && state.app.endpoint_info && state.app.endpoint_info.expected_checks) || 65);
             const active = item.id === state.currentView;
             return `
               <button type="button" data-view="${item.id}" class="nav-btn ${active ? 'active' : ''}">
@@ -177,6 +179,10 @@
     if (viewId === 'wireshark' && !state.wsLoaded) initWireshark();
     if (viewId === 'export') refreshExportPreview();
     if (viewId === 'watch' && !$('watch-targets-input').value.trim()) populateWatchDefaults();
+    if (viewId === 'endpoint') {
+      const a = api();
+      if (a) a.open_endpoint_window();
+    }
   }
 
   window.__netgitNavigate = navigateTo;
@@ -701,10 +707,19 @@
   function renderTopologyData(t) {
     const vlanLabel = t.vlan ? `VLAN ${t.vlan}` : 'VLAN N/A';
     $('topo-badge').textContent = `${t.subnet || 'No subnet'} • ${vlanLabel}`;
+    const devBadge = $('topo-device-class');
+    const devInfo = t.device_info || {};
+    if (devBadge) {
+      devBadge.textContent = devInfo.label || 'Workstation / PC';
+      devBadge.title = devInfo.reason || 'Classified local endpoint role';
+      devBadge.className = `status-pill ${devInfo.kind === 'server' || devInfo.kind === 'firewall' || devInfo.kind === 'router' ? 'pill-violet' : 'pill-info'}`;
+    }
     $('topo-mtu-badge').textContent = `${t.adapter || 'Adapter'} • ${(t.hops || []).length} hop(s)${t.mtu_summary ? ` • ${t.mtu_summary}` : ''}`;
     $('topo-neigh-badge').textContent = `${(t.neighbors || []).length} neighbor(s)`;
     const copyBtn = $('topo-copy-btn');
     if (copyBtn) copyBtn.textContent = t.anonymized ? 'Copy Anonymized Summary' : 'Copy Raw Summary';
+
+    renderTopologyDiagram(t);
 
     const metaBox = $('topo-meta-box');
     if (metaBox) {
@@ -793,6 +808,107 @@
     }
   }
 
+  function renderTopologyDiagram(t) {
+    const svg = $('topo-diagram-svg');
+    const inspector = $('topo-node-inspector');
+    if (!svg) return;
+    const devInfo = t.device_info || {};
+    const devLabel = devInfo.label || 'Workstation / PC';
+    const vlanTag = t.vlan ? `VLAN ${t.vlan}` : 'Untagged LAN';
+    const neighList = (t.neighbors || []).filter((n) => !(n.role || '').toLowerCase().includes('gateway')).slice(0, 3);
+    const hopCount = (t.hops || []).length;
+    const firstHop = (t.hops || []).find((h) => h.ip && h.ip !== t.gateway) || null;
+    const inetOk = t.internet_ok === true;
+    const inetDown = t.internet_ok === false;
+    const inetStroke = inetOk ? '#22C55E' : inetDown ? '#EF4444' : '#A855F7';
+    const dnsStr = (t.dns_servers || []).slice(0, 2).join(', ') || 'No DNS configured';
+
+    const nodeCard = (x, y, w, h, title, sub, badge, kind, detail, accent = '#9333EA') => {
+      const icons = {
+        router: '<rect x="-10" y="-6" width="20" height="12" rx="3" fill="#18191E" stroke="#C084FC" stroke-width="1.6"/><circle cx="-4" cy="0" r="1.6" fill="#22C55E"/><circle cx="2" cy="0" r="1.6" fill="#A855F7"/><line x1="-6" y1="-6" x2="-6" y2="-11" stroke="#C084FC" stroke-width="1.5"/><line x1="6" y1="-6" x2="6" y2="-11" stroke="#C084FC" stroke-width="1.5"/>',
+        server: '<rect x="-8" y="-9" width="16" height="18" rx="3" fill="#18191E" stroke="#C084FC" stroke-width="1.6"/><line x1="-5" y1="-3" x2="5" y2="-3" stroke="#9333EA" stroke-width="1.5"/><line x1="-5" y1="3" x2="5" y2="3" stroke="#9333EA" stroke-width="1.5"/>',
+        switch: '<rect x="-11" y="-5" width="22" height="10" rx="2" fill="#18191E" stroke="#A855F7" stroke-width="1.5"/><path d="M-6,-1 L-2,-1 M2,-1 L6,-1 M-6,2 L6,2" stroke="#C084FC" stroke-width="1.3"/>',
+        cloud: `<path d="M-9,5 C-13,5 -14,-1 -9,-2 C-8,-8 2,-9 5,-3 C11,-4 13,5 7,5 Z" fill="#18191E" stroke="${inetStroke}" stroke-width="1.6"/>`,
+      };
+      const fallbackIcon = '<rect x="-9" y="-7" width="18" height="12" rx="2.5" fill="#18191E" stroke="#C084FC" stroke-width="1.6"/><line x1="-5" y1="8" x2="5" y2="8" stroke="#9CA3AF" stroke-width="1.8"/>';
+      const ic = icons[kind] || fallbackIcon;
+      return `
+        <g class="topo-svg-node" data-detail="${esc(detail)}" style="cursor:pointer;">
+          <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="#1E2026" stroke="${accent}" stroke-opacity="0.55" stroke-width="1.5" />
+          <g transform="translate(${x + 22}, ${y + 22})">${ic}</g>
+          <text x="${x + 42}" y="${y + 20}" fill="#FFFFFF" font-size="11.5" font-weight="700" font-family="Segoe UI, sans-serif">${esc(title.slice(0, 22))}</text>
+          <text x="${x + 42}" y="${y + 34}" fill="#9CA3AF" font-size="10.2" font-family="Consolas, monospace">${esc(sub.slice(0, 26))}</text>
+          <text x="${x + 12}" y="${y + h - 10}" fill="#C084FC" font-size="9.5" font-weight="700" font-family="Consolas, monospace">${esc(badge.slice(0, 28))}</text>
+        </g>
+      `;
+    };
+
+    const neighborNodes = neighList.map((n, idx) => {
+      const ny = 185 + idx * 0;
+      const nx = 215 + idx * 170;
+      return `
+        <path d="M310,126 L310,158 L${nx + 75},158 L${nx + 75},185" fill="none" stroke="rgba(168,85,247,0.45)" stroke-width="1.6" stroke-dasharray="4 3" />
+        ${nodeCard(
+          nx, ny, 155, 66, n.ip, n.mac, n.role, n.device_kind || 'endpoint',
+          `LAN Neighbor ${n.ip} • MAC ${n.mac} • Role: ${n.role} • State: ${n.state || 'Reachable'}`,
+          '#8B5CF6'
+        )}
+      `;
+    }).join('');
+
+    svg.innerHTML = `
+      <defs>
+        <marker id="topoArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 8 5 L 0 9 z" fill="#A855F7" />
+        </marker>
+      </defs>
+      <!-- Structural Backbone Links -->
+      <line x1="184" y1="68" x2="232" y2="68" stroke="#A855F7" stroke-width="2.2" marker-end="url(#topoArrow)" />
+      <line x1="398" y1="68" x2="448" y2="68" stroke="#9333EA" stroke-width="2.2" marker-end="url(#topoArrow)" />
+      <line x1="618" y1="68" x2="668" y2="68" stroke="${inetStroke}" stroke-width="2.2" stroke-dasharray="${hopCount ? 'none' : '5 4'}" marker-end="url(#topoArrow)" />
+
+      <!-- Node 1: Classified Local Device -->
+      ${nodeCard(
+        14, 24, 170, 88, t.hostname || 'This PC', t.local_ip || '–', `${devLabel} • ${vlanTag}`,
+        devInfo.icon || 'workstation',
+        `Local Endpoint (${devLabel}): Host ${t.hostname || 'This PC'}, Adapter ${t.adapter || '–'}, IP ${t.local_ip || '–'}, Reason: ${devInfo.reason || 'Detected locally'}`,
+        '#C084FC'
+      )}
+      <!-- Node 2: Adapter / Local Segment Switch -->
+      ${nodeCard(
+        232, 24, 166, 88, t.adapter || 'Interface', t.subnet || 'Local Segment', `${(t.neighbors || []).length} ARP peer(s)`,
+        'switch',
+        `Local Link Segment: Adapter ${t.adapter || '–'}, Subnet ${t.subnet || '–'}, ${vlanTag}, Neighbors: ${(t.neighbors || []).length}`,
+        '#8B5CF6'
+      )}
+      <!-- Node 3: Default Gateway Router -->
+      ${nodeCard(
+        448, 24, 170, 88, 'Default Gateway', t.gateway || 'No Gateway', t.gateway_mac || 'Router / Gateway',
+        'router',
+        `Gateway Router: IP ${t.gateway || 'None'}, MAC ${t.gateway_mac || 'Pending'}, Routes: ${(t.routes || []).length}`,
+        '#A855F7'
+      )}
+      <!-- Node 4: Upstream / Transit / DNS Cloud -->
+      ${nodeCard(
+        668, 24, 232, 88,
+        inetOk ? 'Internet Online' : inetDown ? 'Internet Blocked' : 'WAN & DNS Path',
+        dnsStr,
+        firstHop ? `Hop 2: ${firstHop.ip} (${firstHop.avg_ms ?? '*'} ms)` : `${hopCount} transit hop(s)`,
+        'cloud',
+        `Upstream Path: ${hopCount} hop(s), DNS: ${dnsStr}, Status: ${inetOk ? 'Reachable' : inetDown ? 'Unreachable' : 'Run Topology Scan to measure'}`,
+        inetStroke
+      )}
+
+      ${neighborNodes || '<text x="310" y="195" fill="#6B7280" font-size="11.5" font-family="Segoe UI, sans-serif">Run Topology Scan to discover LAN ARP neighbors &amp; full hop fan-out.</text>'}
+    `;
+
+    svg.querySelectorAll('.topo-svg-node').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (inspector) inspector.textContent = el.dataset.detail || '';
+      });
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // View 4: Watch Mode
   // ---------------------------------------------------------------------------
@@ -811,7 +927,30 @@
       verdictEl.style.color = data.verdict_level === 'fail' ? 'var(--fail-color)'
         : data.verdict_level === 'warn' ? 'var(--warn-color)' : 'var(--pass-color)';
     }
+    if (data.throughput) {
+      const tp = data.throughput;
+      if ($('watch-sum-speed')) {
+        $('watch-sum-speed').textContent = tp.down_mbps != null ? `↓ ${tp.down_mbps} Mbps` : 'Measuring…';
+      }
+      if ($('watch-sum-upload')) {
+        $('watch-sum-upload').textContent = tp.up_mbps != null ? `↑ ${tp.up_mbps} Mbps upload` : 'RX / TX interface rate';
+      }
+      if ($('watch-sum-link')) {
+        $('watch-sum-link').textContent = tp.link_speed || 'Auto';
+      }
+      if ($('watch-sum-peak')) {
+        $('watch-sum-peak').textContent = `Peak RX: ${tp.peak_down_mbps != null ? `${tp.peak_down_mbps} Mbps` : '–'}`;
+      }
+    }
     if (data.stats) {
+      const avgs = data.stats.map((s) => s.avg).filter((v) => v != null);
+      const jits = data.stats.map((s) => s.jitter).filter((v) => v != null);
+      if ($('watch-sum-lat')) {
+        $('watch-sum-lat').textContent = avgs.length ? `${(avgs.reduce((a, b) => a + b, 0) / avgs.length).toFixed(1)} ms` : '–';
+      }
+      if ($('watch-sum-jitter')) {
+        $('watch-sum-jitter').textContent = jits.length ? `${Math.max(...jits).toFixed(1)} ms` : '0.0 ms';
+      }
       cardsEl.innerHTML = data.stats.map((s) => {
         const badgeCls = s.latency == null ? 'pill-fail' : s.latency > 100 ? 'pill-warn' : 'pill-pass';
         const badgeText = s.latency == null ? 'LOST' : `${s.latency} ms`;
@@ -939,46 +1078,123 @@
     const headGroup = $('bot-head-group');
     const motionLabel = $('bot-motion-label');
 
+    const sbWidget = $('sidebar-bot-widget');
+    const sbPupilL = $('sb-bot-pupil-l');
+    const sbPupilR = $('sb-bot-pupil-r');
+    const sbLidL = $('sb-bot-lid-l');
+    const sbLidR = $('sb-bot-lid-r');
+    const sbHead = $('sb-bot-head');
+    const sbStatus = $('sb-bot-status-pill');
+
+    if (sbWidget) {
+      sbWidget.addEventListener('click', () => navigateTo('assistant'));
+    }
+
     if (isReducedMotion()) {
-      motionLabel.textContent = 'Reduced motion active';
+      if (motionLabel) motionLabel.textContent = 'Reduced motion active';
       return;
     }
 
+    const resetSidebarBot = () => {
+      if (!sbWidget) return;
+      sbWidget.classList.remove('is-near', 'is-waving');
+      if (sbStatus) sbStatus.textContent = 'AI Assistant';
+      if (sbPupilL && sbPupilR) {
+        sbPupilL.setAttribute('cx', '46.5');
+        sbPupilL.setAttribute('cy', '45');
+        sbPupilR.setAttribute('cx', '69.5');
+        sbPupilR.setAttribute('cy', '45');
+      }
+      if (sbHead) sbHead.setAttribute('transform', 'translate(0, 0)');
+    };
+
+    if (sbWidget) {
+      sbWidget.addEventListener('mouseleave', resetSidebarBot);
+      sbWidget.addEventListener('mouseenter', () => {
+        sbWidget.classList.add('is-near', 'is-waving');
+        if (sbStatus) sbStatus.textContent = 'Hello!';
+      });
+    }
+
+    if (botStage) {
+      botStage.addEventListener('mouseenter', () => botStage.classList.add('is-waving'));
+      botStage.addEventListener('mouseleave', () => botStage.classList.remove('is-waving'));
+    }
+
     window.addEventListener('mousemove', (e) => {
-      if (state.currentView !== 'assistant' || isReducedMotion()) return;
+      if (isReducedMotion()) return;
+
+      // Always track cursor subtly on bottom-navigation AI assistant bot + wave when near
+      if (sbWidget) {
+        const sr = sbWidget.getBoundingClientRect();
+        if (sr.width) {
+          const cx = sr.left + Math.min(44, sr.width * 0.25);
+          const cy = sr.top + sr.height / 2;
+          const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
+          const near = dist <= 185;
+          sbWidget.classList.toggle('is-near', near);
+          sbWidget.classList.toggle('is-waving', near);
+          if (sbStatus) sbStatus.textContent = near ? 'Hello!' : 'AI Assistant';
+          if (near) {
+            const dx = Math.max(-1, Math.min(1, (e.clientX - cx) / 140));
+            const dy = Math.max(-1, Math.min(1, (e.clientY - cy) / 140));
+            if (sbPupilL && sbPupilR) {
+              sbPupilL.setAttribute('cx', (46.5 + dx * 3.1).toFixed(1));
+              sbPupilL.setAttribute('cy', (45 + dy * 2.2).toFixed(1));
+              sbPupilR.setAttribute('cx', (69.5 + dx * 3.1).toFixed(1));
+              sbPupilR.setAttribute('cy', (45 + dy * 2.2).toFixed(1));
+            }
+            if (sbHead) {
+              sbHead.setAttribute('transform', `translate(${(dx * 1.4).toFixed(1)}, ${(dy * 1.0).toFixed(1)})`);
+            }
+          } else {
+            resetSidebarBot();
+          }
+        }
+      }
+
+      if (state.currentView !== 'assistant' || !botStage) return;
       const r = botStage.getBoundingClientRect();
       if (!r.width) return;
-      const dx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / 200));
-      const dy = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / 200));
-      const pxL = 63 + dx * 4;
-      const pxR = 97 + dx * 4;
-      const py = 72 + dy * 4.2;
-      pupilL.setAttribute('cx', String(pxL));
-      pupilL.setAttribute('cy', String(py));
-      pupilR.setAttribute('cx', String(pxR));
-      pupilR.setAttribute('cy', String(py));
-      glintL.setAttribute('cx', String(pxL - 2));
-      glintL.setAttribute('cy', String(py - 2));
-      glintR.setAttribute('cx', String(pxR - 2));
-      glintR.setAttribute('cy', String(py - 2));
-      headGroup.setAttribute('transform', `translate(${(dx * 1.8).toFixed(1)}, ${(dy * 1.4).toFixed(1)})`);
+      const dx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / 210));
+      const dy = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / 210));
+      const pxL = 62 + dx * 4.2;
+      const pxR = 96 + dx * 4.2;
+      const py = 61 + dy * 2.6;
+      if (pupilL && pupilR && glintL && glintR) {
+        pupilL.setAttribute('cx', pxL.toFixed(1));
+        pupilL.setAttribute('cy', py.toFixed(1));
+        pupilR.setAttribute('cx', pxR.toFixed(1));
+        pupilR.setAttribute('cy', py.toFixed(1));
+        glintL.setAttribute('cx', (pxL - 1.5).toFixed(1));
+        glintL.setAttribute('cy', (py - 1.5).toFixed(1));
+        glintR.setAttribute('cx', (pxR - 1.5).toFixed(1));
+        glintR.setAttribute('cy', (py - 1.5).toFixed(1));
+      }
+      if (headGroup) headGroup.setAttribute('transform', `translate(${(dx * 2.1).toFixed(1)}, ${(dy * 1.4).toFixed(1)})`);
     });
+
+    document.addEventListener('mouseleave', resetSidebarBot);
 
     function blinkBot() {
       if (isReducedMotion()) return;
-      lidL.style.display = 'block';
-      lidR.style.display = 'block';
+      if (lidL && lidR) { lidL.style.display = 'block'; lidR.style.display = 'block'; }
+      if (sbLidL && sbLidR) { sbLidL.style.display = 'block'; sbLidR.style.display = 'block'; }
       setTimeout(() => {
-        lidL.style.display = 'none';
-        lidR.style.display = 'none';
+        if (lidL && lidR) { lidL.style.display = 'none'; lidR.style.display = 'none'; }
+        if (sbLidL && sbLidR) { sbLidL.style.display = 'none'; sbLidR.style.display = 'none'; }
       }, 145);
     }
 
-    setInterval(() => {
-      if (state.currentView === 'assistant') blinkBot();
-    }, 3400);
+    setInterval(blinkBot, 3400);
 
-    botStage.addEventListener('click', blinkBot);
+    if (botStage) {
+      botStage.addEventListener('click', () => {
+        blinkBot();
+        botStage.classList.add('is-waving');
+        setTimeout(() => botStage.classList.remove('is-waving'), 1400);
+      });
+    }
   }
 
   function appendAiMessage(role, speaker, text, extraNote = '') {
@@ -1446,10 +1662,33 @@
         } else {
           st.textContent = 'Up to date';
           st.style.color = 'var(--pass-color)';
-          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.1'} is up to date.`);
+          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.2'} is up to date.`);
         }
         break;
       }
+      case 'ep_started':
+        if ($('ep-main-bar')) $('ep-main-bar').style.width = '3%';
+        if ($('ep-main-status')) $('ep-main-status').textContent = 'Running Endpoint Security checks in background...';
+        if ($('ep-main-tally')) $('ep-main-tally').textContent = `0 / ${d.total || 65} checks`;
+        break;
+      case 'ep_progress':
+        if ($('ep-main-bar')) $('ep-main-bar').style.width = `${Math.max(2, Math.min(99, d.percent || 0))}%`;
+        if ($('ep-main-status')) $('ep-main-status').textContent = d.current || 'Checking...';
+        if ($('ep-main-tally')) $('ep-main-tally').textContent = `${d.done || 0} / ${d.total || 65} checks (${d.elapsed_s || 0}s)`;
+        break;
+      case 'ep_done':
+        if ($('ep-main-bar')) $('ep-main-bar').style.width = d.ok ? '100%' : '0%';
+        if ($('ep-main-status')) {
+          $('ep-main-status').textContent = d.ok
+            ? `Done (${d.duration_s || 0}s): GOOD ${d.good}, BAD ${d.bad}, NOT CHECKED ${d.not_checked}`
+            : (d.error || 'Endpoint Security scan did not finish.');
+        }
+        if ($('ep-main-summary') && d.ok) {
+          const sc = d.severity_counts || {};
+          $('ep-main-summary').textContent = `Findings: Critical ${sc.critical || 0} · High ${sc.high || 0} · Medium ${sc.medium || 0} · Low ${sc.low || 0}. Open the Dedicated Window to view Proof-of-Concept evidence and recommendations.`;
+        }
+        if (d.ok) showToast('Endpoint Security background scan complete.');
+        break;
       case 'verify_progress':
         $('sha-badge').textContent = 'WORKING';
         $('verify-msg').style.display = 'flex';
@@ -1479,16 +1718,88 @@
   // ---------------------------------------------------------------------------
   // Event Wiring & Bootstrap
   // ---------------------------------------------------------------------------
+  function applySidebarWidth(px, persist = true) {
+    const winW = window.innerWidth || 1360;
+    const maxW = Math.max(220, Math.min(360, Math.floor(winW * 0.34)));
+    const minW = 188;
+    const clamped = Math.max(minW, Math.min(maxW, Math.round(px)));
+    const scale = Math.max(0.9, Math.min(1.14, 0.92 + ((clamped - minW) / (360 - minW)) * 0.22));
+    document.documentElement.style.setProperty('--sidebar-width', `${clamped}px`);
+    document.documentElement.style.setProperty('--nav-scale', scale.toFixed(3));
+    if ($('nav-size-label')) $('nav-size-label').textContent = `${clamped}px`;
+    if (persist) {
+      try { localStorage.setItem('netgit.sidebarWidth', String(clamped)); } catch (_e) {}
+    }
+    return clamped;
+  }
+
   function bindListeners() {
+    let sidebarWidthPx = 252;
+    try {
+      const storedW = Number(localStorage.getItem('netgit.sidebarWidth') || 0);
+      if (storedW >= 188 && storedW <= 360) sidebarWidthPx = storedW;
+    } catch (_e) {}
+    sidebarWidthPx = applySidebarWidth(sidebarWidthPx, false);
+
     $('sidebar-toggle').addEventListener('click', () => {
       const sb = $('sidebar');
       if (window.innerWidth <= 860) sb.classList.toggle('mobile-open');
       else sb.classList.toggle('collapsed');
     });
 
+    if ($('nav-size-dec')) {
+      $('nav-size-dec').addEventListener('click', () => {
+        $('sidebar').classList.remove('collapsed');
+        sidebarWidthPx = applySidebarWidth(sidebarWidthPx - 24);
+      });
+    }
+    if ($('nav-size-inc')) {
+      $('nav-size-inc').addEventListener('click', () => {
+        $('sidebar').classList.remove('collapsed');
+        sidebarWidthPx = applySidebarWidth(sidebarWidthPx + 24);
+      });
+    }
+
+    const resizer = $('sidebar-resizer');
+    if (resizer) {
+      let dragging = false;
+      resizer.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        dragging = true;
+        $('sidebar').classList.remove('collapsed');
+        $('sidebar').classList.add('resizing');
+        resizer.classList.add('active');
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        sidebarWidthPx = applySidebarWidth(e.clientX);
+      });
+      window.addEventListener('mouseup', () => {
+        if (!dragging) return;
+        dragging = false;
+        $('sidebar').classList.remove('resizing');
+        resizer.classList.remove('active');
+      });
+      resizer.addEventListener('dblclick', () => {
+        $('sidebar').classList.remove('collapsed');
+        sidebarWidthPx = applySidebarWidth(252);
+      });
+    }
+
+    window.addEventListener('resize', () => {
+      sidebarWidthPx = applySidebarWidth(sidebarWidthPx, false);
+    });
+
     $('wide-toggle-btn').addEventListener('click', () => {
       const wide = $('workspace-inner').classList.toggle('wide-mode');
-      $('wide-toggle-label').textContent = wide ? 'Balanced' : 'Wide View';
+      $('wide-toggle-label').textContent = wide ? 'Balanced' : 'Expand Layout';
+      if (wide) {
+        if (!$('sidebar').classList.contains('collapsed')) {
+          sidebarWidthPx = applySidebarWidth(212);
+        }
+      } else {
+        sidebarWidthPx = applySidebarWidth(252);
+      }
     });
 
     document.querySelectorAll('[data-goto]').forEach((btn) => {
@@ -1606,6 +1917,20 @@
     });
 
     // Topology
+    if ($('topo-view-diagram') && $('topo-view-cards')) {
+      $('topo-view-diagram').addEventListener('click', () => {
+        $('topo-diagram-wrap').style.display = 'block';
+        $('topo-flow').style.display = 'none';
+        $('topo-view-diagram').className = 'btn-violet';
+        $('topo-view-cards').className = 'btn-skeuo';
+      });
+      $('topo-view-cards').addEventListener('click', () => {
+        $('topo-diagram-wrap').style.display = 'none';
+        $('topo-flow').style.display = 'grid';
+        $('topo-view-cards').className = 'btn-violet';
+        $('topo-view-diagram').className = 'btn-skeuo';
+      });
+    }
     $('topo-anon-cb').addEventListener('change', () => refreshTopology(false));
     $('topo-refresh-btn').addEventListener('click', () => refreshTopology(true));
     if ($('topo-run-scan-btn')) {
@@ -1613,6 +1938,23 @@
         const topoPreset = state.app && (state.app.presets || []).find((p) => p.key === 'topology');
         startFullScan(topoPreset ? topoPreset.modules : null);
         showToast('Running Topology & Path diagnostic checks…');
+      });
+    }
+    if ($('ep-open-win-btn')) {
+      $('ep-open-win-btn').addEventListener('click', async () => {
+        const a = api();
+        if (!a) return;
+        const res = await a.open_endpoint_window();
+        if (!res.ok) showToast(res.error || 'Could not open Endpoint Security window.');
+      });
+    }
+    if ($('ep-main-start-btn')) {
+      $('ep-main-start-btn').addEventListener('click', async () => {
+        const a = api();
+        if (!a) return;
+        await a.open_endpoint_window();
+        const res = await a.ep_start({ label: '' });
+        if (!res.ok) showToast(res.error || 'Could not start Endpoint Security audit.');
       });
     }
     $('topo-copy-btn').addEventListener('click', async () => {
@@ -2009,6 +2351,9 @@
     $('startup-update-cb').checked = Boolean(init.update_check);
     if ($('verify-howto-cmd') && init.verify_how_to) {
       $('verify-howto-cmd').textContent = init.verify_how_to;
+    }
+    if ($('ep-main-tally') && init.endpoint_info) {
+      $('ep-main-tally').textContent = `0 / ${init.endpoint_info.expected_checks || 65} checks`;
     }
 
     applySnapshot(init.snapshot);

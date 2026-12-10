@@ -19,13 +19,28 @@
 
         <div class="brand-badge">
           <div class="brand-orb">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2">
-              <circle cx="12" cy="12" r="3" />
-              <path stroke-linecap="round" d="M12 3v3m0 12v3M3 12h3m12 0h3M5.8 5.8l2.1 2.1m8.2 8.2l2.1 2.1m0-12.4l-2.1 2.1m-8.2 8.2l-2.1 2.1" />
+            <svg width="20" height="20" viewBox="0 0 44 44" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="ng-beam" x1="10" y1="33" x2="34" y2="11" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#7C3AED" />
+                  <stop offset="50%" stop-color="#9333EA" />
+                  <stop offset="100%" stop-color="#C084FC" />
+                </linearGradient>
+              </defs>
+              <circle cx="22" cy="22" r="19" stroke="#A855F7" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="3 3" />
+              <line x1="11" y1="31" x2="23" y2="10.5" stroke="url(#ng-beam)" stroke-width="2.8" stroke-linecap="round" />
+              <line x1="23" y1="10.5" x2="34" y2="28.5" stroke="url(#ng-beam)" stroke-width="2.8" stroke-linecap="round" />
+              <line x1="11" y1="31" x2="34" y2="28.5" stroke="url(#ng-beam)" stroke-width="2.4" stroke-linecap="round" />
+              <circle cx="23" cy="10.5" r="5" fill="#9333EA" stroke="#FFFFFF" stroke-width="1.5" />
+              <circle cx="23" cy="10.5" r="1.8" fill="#FFFFFF" />
+              <circle cx="11" cy="31" r="4.8" fill="#C084FC" stroke="#9333EA" stroke-width="1.5" />
+              <circle cx="11" cy="31" r="1.6" fill="#7C3AED" />
+              <circle cx="34" cy="28.5" r="5" fill="#8B5CF6" stroke="#E9D5FF" stroke-width="1.5" />
+              <circle cx="34" cy="28.5" r="1.7" fill="#FFFFFF" />
             </svg>
           </div>
           <span class="brand-title">NetGit</span>
-          <span id="topbar-version" class="version-chip mono">v5.2.0</span>
+          <span id="topbar-version" class="version-chip mono">v5.2.2</span>
         </div>
 
         <div class="ctx-strip">
@@ -38,15 +53,21 @@
       </div>
 
       <div class="topbar-right">
-        <div style="width: 215px;">
+        <div style="width: 190px;">
           <input id="global-search" class="skeuo-input" type="text" placeholder="Search checks, IPs, tools..." />
         </div>
 
-        <button id="wide-toggle-btn" type="button" class="btn-skeuo" title="Toggle Wide Workspace">
+        <div class="rail-size-group" title="Resize navigation tabs and sidebar width">
+          <button id="nav-size-dec" type="button" class="rail-step-btn" aria-label="Decrease sidebar width">A−</button>
+          <span id="nav-size-label" class="mono" style="font-size:10px; color:var(--violet-soft); padding:0 3px;">252px</span>
+          <button id="nav-size-inc" type="button" class="rail-step-btn" aria-label="Increase sidebar width">A+</button>
+        </div>
+
+        <button id="wide-toggle-btn" type="button" class="btn-skeuo" title="Adjust workspace width and rail layout">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
           </svg>
-          <span id="wide-toggle-label">Wide View</span>
+          <span id="wide-toggle-label">Expand Layout</span>
         </button>
 
         <button id="topbar-scan-btn" type="button" class="btn-violet">
@@ -70,10 +91,52 @@
       <aside id="sidebar" class="sidebar">
         <div id="sidebar-nav" class="sidebar-scroll"></div>
 
+        <!-- Live Interactive Chat Bot at Bottom of Main Navigation Tabs -->
+        <button id="sidebar-bot-widget" type="button" class="sidebar-bot-card" title="Open AI Assistant">
+          <div class="sidebar-bot-avatar">
+            <svg id="sidebar-bot-svg" width="44" height="44" viewBox="0 0 120 120" fill="none">
+              <defs>
+                <linearGradient id="sbBotBody" x1="15" y1="12" x2="95" y2="112" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#353947" />
+                  <stop offset="100%" stop-color="#191B22" />
+                </linearGradient>
+              </defs>
+              <!-- Right ear/antenna fin -->
+              <path d="M90 28 L104 16 C106 24 103 40 94 46 Z" fill="#2A2E3B" stroke="#A855F7" stroke-width="2" />
+              <!-- Articulated Waving Right Arm -->
+              <g id="sb-bot-arm-r" class="bot-wave-arm">
+                <path d="M78 79 C91 74 99 66 96 58 C93 52 85 57 78 68 Z" fill="url(#sbBotBody)" stroke="#9333EA" stroke-width="2" />
+              </g>
+              <!-- Left Arm & Legs -->
+              <path d="M35 76 C24 80 20 92 27 95 C34 97 39 88 41 80 Z" fill="url(#sbBotBody)" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+              <rect x="42" y="96" width="13" height="16" rx="6" fill="#1E2028" stroke="rgba(255,255,255,0.08)" />
+              <rect x="63" y="96" width="13" height="16" rx="6" fill="#1E2028" stroke="rgba(255,255,255,0.08)" />
+              <rect x="37" y="70" width="44" height="32" rx="14" fill="url(#sbBotBody)" stroke="rgba(168,85,247,0.34)" stroke-width="1.6" />
+              <line x1="55" y1="73" x2="55" y2="100" stroke="#0B0C10" stroke-width="2" />
+              <!-- Head + Visor (matching 3D mascot photo) -->
+              <g id="sb-bot-head">
+                <rect x="22" y="18" width="74" height="54" rx="22" fill="url(#sbBotBody)" stroke="#9333EA" stroke-width="2.2" />
+                <rect x="30" y="26" width="58" height="38" rx="14" fill="#090A0E" stroke="rgba(255,255,255,0.1)" />
+                <path d="M38 48 H78" stroke="#F8FAFC" stroke-width="3" stroke-linecap="round" />
+                <path d="M40 48 A6.5 6.5 0 0 1 53 48 Z" fill="#F8FAFC" />
+                <path d="M63 48 A6.5 6.5 0 0 1 76 48 Z" fill="#F8FAFC" />
+                <circle id="sb-bot-pupil-l" cx="46.5" cy="45" r="2.6" fill="#9333EA" />
+                <circle id="sb-bot-pupil-r" cx="69.5" cy="45" r="2.6" fill="#9333EA" />
+                <rect id="sb-bot-lid-l" x="39" y="38" width="15" height="12" rx="5" fill="#090A0E" style="display:none;" />
+                <rect id="sb-bot-lid-r" x="62" y="38" width="15" height="12" rx="5" fill="#090A0E" style="display:none;" />
+              </g>
+            </svg>
+          </div>
+          <div class="sidebar-bot-speech">
+            <span id="sb-bot-status-pill" class="bot-greet-pill">AI Assistant</span>
+            <span class="sidebar-bot-text">Hi, I am your assistant. I am your AI assistant.</span>
+          </div>
+        </button>
+
         <!-- Non-Overlapping Clean Footer -->
         <div class="sidebar-footer">
           <div class="footer-row-top">
-            <span id="footer-version" class="mono" style="font-size:12px; font-weight:700; color:var(--violet-soft);">v5.2.0</span>
+            <span id="footer-version" class="mono" style="font-size:12px; font-weight:700; color:var(--violet-soft);">v5.2.2</span>
             <span class="footer-hide-collapsed status-pill pill-violet" style="font-size:9.5px;">Local Core</span>
           </div>
 
@@ -93,6 +156,7 @@
           </label>
         </div>
       </aside>
+      <div id="sidebar-resizer" class="sidebar-resizer" title="Drag to resize navigation rail (double-click to reset)"></div>
 
       <main id="workspace" class="workspace">
         <div id="workspace-inner" class="workspace-inner">
@@ -385,6 +449,7 @@
               </div>
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <span id="topo-badge" class="status-pill pill-violet mono">–</span>
+                <span id="topo-device-class" class="status-pill pill-info">Classifying host…</span>
                 <label class="skeuo-well" style="display:inline-flex; align-items:center; gap:7px; padding:6px 10px; font-size:11.5px; cursor:pointer;">
                   <input id="topo-anon-cb" type="checkbox" checked class="netgit-cb" />
                   <span>Anonymize view</span>
@@ -395,9 +460,21 @@
               </div>
             </div>
 
-            <div class="skeuo-card card-pad">
-              <div class="card-kicker" style="margin-bottom:12px;">Live Path Flow</div>
-              <div id="topo-flow" class="topo-flow"></div>
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span class="card-kicker">Network Topology Representation</span>
+                <div style="display:flex; gap:6px;">
+                  <button id="topo-view-diagram" type="button" class="btn-violet" style="padding:5px 11px; font-size:11px;">Structural Diagram</button>
+                  <button id="topo-view-cards" type="button" class="btn-skeuo" style="padding:5px 11px; font-size:11px;">Path Flow Cards</button>
+                </div>
+              </div>
+              <div id="topo-diagram-wrap" class="skeuo-well" style="padding:12px; overflow-x:auto;">
+                <svg id="topo-diagram-svg" viewBox="0 0 920 270" width="100%" style="min-width:680px; display:block;"></svg>
+                <div id="topo-node-inspector" style="margin-top:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.06); font-size:11.5px; color:var(--text-secondary);">
+                  Click any node in the structural topology diagram to inspect its role, IP, MAC, or RTT.
+                </div>
+              </div>
+              <div id="topo-flow" class="topo-flow" style="display:none;"></div>
             </div>
 
             <div class="grid-2">
@@ -454,6 +531,29 @@
                   <button id="watch-toggle-btn" type="button" class="btn-violet">Start Watch</button>
                   <button id="watch-clear-btn" type="button" class="btn-skeuo">Clear Feed</button>
                 </div>
+              </div>
+            </div>
+
+            <div class="grid-4" id="watch-metrics-strip">
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">Average Latency</div>
+                <div id="watch-sum-lat" class="card-big-val mono">–</div>
+                <div class="card-meta">Across monitored targets</div>
+              </div>
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">Live Jitter</div>
+                <div id="watch-sum-jitter" class="card-big-val mono" style="color:var(--violet-soft);">–</div>
+                <div class="card-meta">Inter-packet delay variance</div>
+              </div>
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">Network Speed</div>
+                <div id="watch-sum-speed" class="card-big-val mono" style="color:var(--pass-color);">–</div>
+                <div id="watch-sum-upload" class="card-meta">RX / TX interface rate</div>
+              </div>
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">Active Link / Peak</div>
+                <div id="watch-sum-link" class="card-big-val mono">–</div>
+                <div id="watch-sum-peak" class="card-meta">Peak RX: –</div>
               </div>
             </div>
 
@@ -539,26 +639,42 @@
             <!-- Chat Panel -->
             <div id="ai-chat-panel" class="grid-3">
               <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; align-items:center; justify-content:space-between; text-align:center; gap:12px;">
-                <div id="bot-stage" class="bot-float" style="cursor:pointer;" title="Click to blink">
-                  <svg id="netgit-bot-svg" width="156" height="156" viewBox="0 0 160 160" fill="none">
-                    <circle cx="80" cy="84" r="58" fill="rgba(147, 51, 234, 0.14)" />
-                    <line x1="80" y1="22" x2="80" y2="38" stroke="#A855F7" stroke-width="4" stroke-linecap="round" />
-                    <circle cx="80" cy="17" r="7" fill="#9333EA" stroke="#E9D5FF" stroke-width="2" />
-                    <g id="bot-head-group">
-                      <rect x="34" y="38" width="92" height="76" rx="26" fill="#23252E" stroke="#9333EA" stroke-width="2.5" />
-                      <rect x="44" y="50" width="72" height="44" rx="16" fill="#111216" stroke="rgba(255,255,255,0.08)" />
-                      <ellipse cx="63" cy="72" rx="10" ry="11" fill="#F5F3FF" />
-                      <circle id="bot-pupil-l" cx="63" cy="72" r="5" fill="#7C3AED" />
-                      <circle id="bot-glint-l" cx="61" cy="70" r="1.8" fill="#FFFFFF" />
-                      <ellipse cx="97" cy="72" rx="10" ry="11" fill="#F5F3FF" />
-                      <circle id="bot-pupil-r" cx="97" cy="72" r="5" fill="#7C3AED" />
-                      <circle id="bot-glint-r" cx="95" cy="70" r="1.8" fill="#FFFFFF" />
-                      <rect id="bot-lid-l" x="52" y="60" width="22" height="24" rx="8" fill="#111216" style="display:none;" />
-                      <rect id="bot-lid-r" x="86" y="60" width="22" height="24" rx="8" fill="#111216" style="display:none;" />
-                      <path d="M71 85 Q80 91 89 85" stroke="#C084FC" stroke-width="2.5" stroke-linecap="round" fill="none" />
+                <div id="bot-stage" class="bot-float" style="cursor:pointer;" title="Click to blink / wave">
+                  <svg id="netgit-bot-svg" width="164" height="164" viewBox="0 0 160 160" fill="none">
+                    <defs>
+                      <linearGradient id="mainBotShell" x1="28" y1="20" x2="128" y2="148" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#383C4B" />
+                        <stop offset="100%" stop-color="#191B23" />
+                      </linearGradient>
+                    </defs>
+                    <circle cx="80" cy="84" r="62" fill="rgba(147, 51, 234, 0.14)" />
+                    <!-- Right ear antenna fin (matching 3D character reference) -->
+                    <path d="M121 44 L141 25 C144 38 138 60 125 69 Z" fill="#292D3A" stroke="#A855F7" stroke-width="2.4" />
+                    <!-- Articulated Waving Right Arm -->
+                    <g id="bot-arm-r" class="bot-wave-arm">
+                      <path d="M106 108 C124 102 135 91 131 80 C127 72 117 79 107 95 Z" fill="url(#mainBotShell)" stroke="#A855F7" stroke-width="2.2" />
                     </g>
-                    <path d="M50 122 Q80 114 110 122 L116 142 H44 Z" fill="#1B1D23" stroke="rgba(255,255,255,0.07)" />
-                    <circle cx="80" cy="131" r="4" fill="#A855F7" />
+                    <!-- Left Arm & Legs -->
+                    <path d="M48 106 C32 111 26 127 36 131 C45 134 52 121 55 110 Z" fill="url(#mainBotShell)" stroke="rgba(255,255,255,0.12)" stroke-width="1.8" />
+                    <rect x="57" y="128" width="18" height="22" rx="8" fill="#1C1E26" stroke="rgba(255,255,255,0.08)" />
+                    <rect x="85" y="128" width="18" height="22" rx="8" fill="#1C1E26" stroke="rgba(255,255,255,0.08)" />
+                    <!-- Rounded Torso with vertical seam -->
+                    <rect x="49" y="96" width="60" height="42" rx="18" fill="url(#mainBotShell)" stroke="rgba(168,85,247,0.36)" stroke-width="2" />
+                    <line x1="74" y1="100" x2="74" y2="136" stroke="#0B0C10" stroke-width="2.5" />
+                    <!-- Chunky Rounded Helmet & Black Visor -->
+                    <g id="bot-head-group">
+                      <rect x="28" y="24" width="102" height="74" rx="28" fill="url(#mainBotShell)" stroke="#9333EA" stroke-width="2.6" />
+                      <rect x="39" y="36" width="80" height="50" rx="19" fill="#090A0E" stroke="rgba(255,255,255,0.1)" />
+                      <path d="M51 66 H107" stroke="#F8FAFC" stroke-width="3.6" stroke-linecap="round" />
+                      <path d="M53 66 A9 9 0 0 1 71 66 Z" fill="#F8FAFC" />
+                      <path d="M87 66 A9 9 0 0 1 105 66 Z" fill="#F8FAFC" />
+                      <circle id="bot-pupil-l" cx="62" cy="61" r="3.8" fill="#9333EA" />
+                      <circle id="bot-glint-l" cx="60.5" cy="59.5" r="1.4" fill="#FFFFFF" />
+                      <circle id="bot-pupil-r" cx="96" cy="61" r="3.8" fill="#9333EA" />
+                      <circle id="bot-glint-r" cx="94.5" cy="59.5" r="1.4" fill="#FFFFFF" />
+                      <rect id="bot-lid-l" x="51" y="53" width="22" height="16" rx="7" fill="#090A0E" style="display:none;" />
+                      <rect id="bot-lid-r" x="85" y="53" width="22" height="16" rx="7" fill="#090A0E" style="display:none;" />
+                    </g>
                   </svg>
                 </div>
 
@@ -869,6 +985,35 @@
                     <pre id="conn-supa-sql" class="mono" style="font-size:11px; color:var(--text-primary); overflow-x:auto;"></pre>
                   </div>
                 </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===============================================================
+               VIEW 11: ENDPOINT SECURITY (LAUNCHER & LIVE BACKGROUND MIRROR)
+               =============================================================== -->
+          <section id="view-endpoint" class="page-section">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Endpoint Security</h1>
+                <p class="page-subtitle">Runs 65 Windows / 66 Linux read-only security hardening checks in background &amp; dedicated window.</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button id="ep-open-win-btn" type="button" class="btn-violet">Open Dedicated Window</button>
+                <button id="ep-main-start-btn" type="button" class="btn-skeuo">Run in Background</button>
+              </div>
+            </div>
+
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+              <div class="progress-track">
+                <div id="ep-main-bar" class="progress-fill-violet" style="width:0%;"></div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:12px;" class="mono">
+                <span id="ep-main-status" style="color:var(--text-primary);">Click Open Dedicated Window to launch the standalone Endpoint Security console &amp; audit view.</span>
+                <span id="ep-main-tally" style="color:var(--violet-soft);">0 / 65 checks</span>
+              </div>
+              <div id="ep-main-summary" class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">
+                Results, severity counts, and Proof-of-Concept evidence automatically synchronize here and inside the dedicated Endpoint Security window.
               </div>
             </div>
           </section>

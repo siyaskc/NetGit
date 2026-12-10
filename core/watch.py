@@ -1,6 +1,7 @@
 """Watch Mode: continuous ping/jitter monitoring to catch intermittent drops."""
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import deque
@@ -9,7 +10,37 @@ from datetime import datetime
 from typing import Callable
 
 from .netutil import is_valid_target, ping
-from .runner import Runner
+from .runner import IS_WINDOWS, Runner
+
+_NETSTAT_BYTES_RE = re.compile(r"^\s*Bytes\s+(\d+)\s+(\d+)\s*$", re.MULTILINE | re.IGNORECASE)
+
+
+def _read_interface_bytes(runner: Runner) -> tuple[int, int] | None:
+    """Read total non-loopback RX/TX bytes without generating network traffic."""
+    try:
+        if getattr(runner, "platform", "Windows") == "Linux":
+            if IS_WINDOWS:
+                return None
+            rx_tot = tx_tot = 0
+            with open("/proc/net/dev", encoding="utf-8", errors="replace") as f:
+                for line in f.read().splitlines()[2:]:
+                    iface, sep, rest = line.partition(":")
+                    if not sep or iface.strip().startswith("lo"):
+                        continue
+                    cols = rest.split()
+                    if len(cols) >= 9:
+                        rx_tot += int(cols[0])
+                        tx_tot += int(cols[8])
+            return (rx_tot, tx_tot) if (rx_tot or tx_tot) else None
+        res = runner.run(["netstat.exe", "-e"], timeout=3)
+        if not res.ran or res.returncode != 0 or not res.stdout:
+            return None
+        match = _NETSTAT_BYTES_RE.search(res.stdout)
+        if match:
+            return int(match.group(1)), int(match.group(2))
+    except Exception:
+        pass
+    return None
 
 
 @dataclass
@@ -73,7 +104,8 @@ class WatchMonitor:
     """
 
     def __init__(self, targets: list[str], runner: Runner | None = None, interval: float = 1.0,
-                 on_sample: Callable[[Sample, TargetStats], None] | None = None):
+                 on_sample: Callable[[Sample, TargetStats], None] | None = None,
+                 track_throughput: bool = False):
         targets = list(dict.fromkeys(t for t in targets if t))
         invalid = [t for t in targets if not is_valid_target(t)]
         if invalid or not targets:
@@ -81,8 +113,15 @@ class WatchMonitor:
         self.runner = runner or Runner()
         self.interval = max(0.2, interval)
         self.on_sample = on_sample
+        self.track_throughput = bool(track_throughput)
         self.stats = {t: TargetStats(t) for t in targets}
         self.events: deque[str] = deque(maxlen=500)
+        self._last_bytes: tuple[int, int] | None = None
+        self._last_bytes_ts: float = 0.0
+        self.down_mbps: float | None = None
+        self.up_mbps: float | None = None
+        self.peak_down_mbps: float = 0.0
+        self.speed_history: deque[dict] = deque(maxlen=60)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -101,7 +140,27 @@ class WatchMonitor:
     def stop(self) -> None:
         self._stop.set()
 
+    def _sample_throughput(self) -> None:
+        now = time.monotonic()
+        counts = _read_interface_bytes(self.runner)
+        if counts is None:
+            return
+        if self._last_bytes is not None and now > self._last_bytes_ts:
+            dt = now - self._last_bytes_ts
+            rx_diff = max(0, counts[0] - self._last_bytes[0])
+            tx_diff = max(0, counts[1] - self._last_bytes[1])
+            down = round((rx_diff * 8.0) / (dt * 1_000_000.0), 2)
+            up = round((tx_diff * 8.0) / (dt * 1_000_000.0), 2)
+            self.down_mbps = down
+            self.up_mbps = up
+            self.peak_down_mbps = max(self.peak_down_mbps, down)
+            self.speed_history.append({"down_mbps": down, "up_mbps": up})
+        self._last_bytes = counts
+        self._last_bytes_ts = now
+
     def poll_once(self, stop: threading.Event | None = None) -> None:
+        if self.track_throughput:
+            self._sample_throughput()
         for target, stats in self.stats.items():
             if stop is not None and stop.is_set():
                 return

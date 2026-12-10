@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Run Endpoint Check
+Comment=Read-only endpoint security check (asks Yes/No, then the administrator password)
+Exec=sh -c 'd="%k"; d="${d#file://}"; cd "$(dirname "$d")" && exec sh ./linux/Run_EndpointCheck_GUI.sh'
+Terminal=false
+Icon=utilities-system-monitor
+Categories=System;Security;

@@ -13,9 +13,9 @@ import textwrap
 from html import escape
 
 STATUS_ORDER = ("PASS", "WARN", "FAIL", "INFO", "SKIP")
-# (background, text), matching the application
+# (background, text), matching the NetGit Electric Violet UI palette
 COLORS = {"PASS": ("#DCFCE7", "#166534"), "WARN": ("#FEF3C7", "#92400E"), "FAIL": ("#FEE2E2", "#991B1B"),
-          "INFO": ("#DBEAFE", "#1E40AF"), "SKIP": ("#F1F5F9", "#475569")}
+          "INFO": ("#F3E8FF", "#6D28D9"), "SKIP": ("#F1F5F9", "#475569")}
 LABELS = {"PASS": "Pass", "WARN": "Warn", "FAIL": "Fail", "INFO": "Info", "SKIP": "Skipped"}
 VERDICTS = {"healthy": ("Healthy", "PASS"), "attention": ("Needs attention", "WARN"),
             "degraded": ("Degraded", "WARN"), "critical": ("Critical", "FAIL"),
@@ -80,18 +80,18 @@ window.addEventListener('afterprint',function(){opened.forEach(function(d){d.ope
 
 _STYLE = """*{box-sizing:border-box}body{margin:0;background:#F8FAFC;color:#0F172A;
 font:14px/1.5 'Segoe UI',system-ui,-apple-system,sans-serif}main{max-width:920px;margin:0 auto;padding:28px 16px 48px}
-header{display:flex;gap:14px;align-items:center;margin-bottom:20px}header img{width:48px;height:48px}
-h1{font-size:22px;margin:0}h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#64748B;margin:26px 0 8px}
-.muted{color:#64748B;font-size:12px}.card{background:#fff;border:1px solid #E2E8F0;border-radius:10px;padding:16px 18px}
+header{display:flex;gap:14px;align-items:center;margin-bottom:20px;background:#141519;color:#F8FAFC;border:1px solid #9333EA;border-radius:14px;padding:16px 20px}header img{width:46px;height:46px}header .muted{color:#9CA3AF}
+h1{font-size:21px;margin:0;color:#FFFFFF}h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#7C3AED;margin:26px 0 8px}
+.muted{color:#64748B;font-size:12px}.card{background:#fff;border:1px solid #E2E8F0;border-radius:12px;padding:16px 18px}
 .system{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.system b{display:block;
 font-weight:600;overflow-wrap:anywhere}.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:12px}
-.tile strong{display:block;font-size:24px}.badge{display:inline-block;border-radius:999px;padding:1px 10px;
-font-size:11px;font-weight:700}.summary{background:#EFF6FF;border-color:#BFDBFE}.summary h3{margin:0 0 6px;color:#1D4ED8}
-ol{padding-left:20px;margin:8px 0 0}pre{background:#F1F5F9;border-radius:8px;padding:10px 12px;margin:8px 0 0;
+.tile strong{display:block;font-size:24px}.badge{display:inline-block;border-radius:999px;padding:2px 10px;
+font-size:11px;font-weight:700}.summary{background:#F5F3FF;border-color:#C084FC}.summary h3{margin:0 0 6px;color:#6D28D9}
+ol{padding-left:20px;margin:8px 0 0}pre{background:#18191E;color:#E9D5FF;border-radius:8px;padding:10px 12px;margin:8px 0 0;
 font:12px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0 0}.pill{border:1px solid #CBD5E1;background:#fff;color:#0F172A;
-border-radius:999px;padding:5px 14px;font:600 12px 'Segoe UI',sans-serif;cursor:pointer}.pill:hover{background:#F1F5F9}
-.pill[aria-pressed=true]{background:#2563EB;border-color:#2563EB;color:#fff}
+border-radius:999px;padding:5px 14px;font:600 12px 'Segoe UI',sans-serif;cursor:pointer}.pill:hover{background:#F5F3FF;border-color:#A855F7}
+.pill[aria-pressed=true]{background:#9333EA;border-color:#9333EA;color:#fff}
 .check{padding:0;margin-bottom:8px}.check summary{cursor:pointer;padding:12px 16px;display:flex;gap:12px;align-items:flex-start}
 .check summary .badge{min-width:62px;text-align:center;margin-top:2px}.check summary div{min-width:0;overflow-wrap:anywhere}
 .check summary b{display:block;font-weight:600}.body{border-top:1px solid #E2E8F0;padding:12px 16px;overflow-wrap:anywhere}
@@ -208,13 +208,15 @@ def render_pdf(payload: dict) -> bytes:
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.lib.utils import ImageReader
-    from reportlab.platypus import (CondPageBreak, Image, Paragraph, SimpleDocTemplate, Spacer, Table,
+    from reportlab.platypus import (CondPageBreak, Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
                                     TableStyle)
 
     regular, bold, mono = pdf_fonts()
     base_font = regular == "Helvetica"
     hexa = colors.HexColor
-    ink, grey, line = hexa("#0F172A"), hexa("#64748B"), hexa("#E2E8F0")
+    ink, grey, line = hexa("#141519"), hexa("#64748B"), hexa("#E2E8F0")
+    violet, violet_deep, violet_soft_bg = hexa("#9333EA"), hexa("#6D28D9"), hexa("#F5F3FF")
+    violet_border, header_sub = hexa("#C084FC"), hexa("#CBD5E1")
 
     def clean(value) -> str:
         text = str(value)
@@ -230,9 +232,9 @@ def render_pdf(payload: dict) -> bytes:
         return ParagraphStyle(name, fontName=font, fontSize=size, textColor=color, **extra)
 
     body, small = style("body"), style("small", 8, color=grey)
-    strong, title = style("strong", 9, bold), style("title", 17, bold)
-    heading = style("heading", 11, bold, hexa("#1D4ED8"), spaceBefore=12, spaceAfter=6)
-    code = style("code", 8, mono)
+    strong, title = style("strong", 9, bold), style("title", 17, bold, hexa("#FFFFFF"))
+    heading = style("heading", 11, bold, violet_deep, spaceBefore=12, spaceAfter=6)
+    code = style("code", 8, mono, hexa("#E9D5FF"))
     margin = 16 * mm
     width = A4[0] - 2 * margin
 
@@ -245,7 +247,7 @@ def render_pdf(payload: dict) -> bytes:
                     ("RIGHTPADDING", (0, 0), (-1, -1), 7), ("TOPPADDING", (0, 0), (-1, -1), 4),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 5), *extra]
         if header:
-            commands.append(("BACKGROUND", (0, 0), (-1, 0), hexa("#F1F5F9")))
+            commands.append(("BACKGROUND", (0, 0), (-1, 0), violet_soft_bg))
         built = Table(rows, colWidths=widths, repeatRows=1 if header else 0)
         built.setStyle(TableStyle(commands))
         return built
@@ -263,21 +265,33 @@ def render_pdf(payload: dict) -> bytes:
             lines += textwrap.wrap(raw, 92, replace_whitespace=False, drop_whitespace=False) or [""]
         box = Table([[Paragraph(escape(l, quote=False).replace(" ", "&nbsp;"), code)] for l in lines],
                     colWidths=[width])
-        box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), hexa("#F1F5F9")),
-                                 ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 1),
-                                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+        box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), ink),
+                                 ("BOX", (0, 0), (-1, -1), 0.7, violet),
+                                 ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 2),
+                                 ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
         return box
 
     system = payload.get("system", {})
     counts = payload.get("counts", {})
     results = payload.get("results", [])
     analysis = payload.get("analysis") or {}
+    grouped = _layers(results)
 
+    # Matte Charcoal + Electric Violet UI Header Card
     logo = Image(io.BytesIO(_logo_png(192)), width=13 * mm, height=13 * mm)
     head = Table([[logo, [p("NetGit Executive Network Report", title),
-                          p(f"NetGit v{payload.get('app_version', '')}  |  read-only diagnostics", small)]]],
-                 colWidths=[17 * mm, width - 17 * mm])
-    head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+                          p(f"NetGit v{payload.get('app_version', '')}  |  Read-Only Layer 1-7 Diagnostics",
+                            style("hsub", 8.5, color=header_sub))]]],
+                 colWidths=[18 * mm, width - 18 * mm])
+    head.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), ink),
+        ("BOX", (0, 0), (-1, -1), 1.4, violet),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 9),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
+    ]))
     story = [head, Spacer(1, 10)]
     facts = _facts(payload)
     story.append(table([[p(a, small), p(b, strong), p(c, small), p(d, strong)]
@@ -294,11 +308,11 @@ def render_pdf(payload: dict) -> bytes:
         story.append(p("The scan was cancelled, so these results are partial.", strong))
     if analysis:
         label, tone = VERDICTS.get(analysis.get("verdict"), ("Unknown", "SKIP"))
-        story.append(p("AI Root-Cause Summary", heading))
+        story.append(p("AI Root-Cause Highlights", heading))
         story.append(table([[p(f"Verdict: {label}", style("verdict", 10, bold, hexa(COLORS[tone][1])))],
                             [p(analysis.get("summary", ""))]], [width],
-                           [("BACKGROUND", (0, 0), (-1, -1), hexa("#EFF6FF")), ("INNERGRID", (0, 0), (-1, -1), 0, line),
-                            ("BOX", (0, 0), (-1, -1), 0.7, hexa("#BFDBFE"))]))
+                           [("BACKGROUND", (0, 0), (-1, -1), violet_soft_bg), ("INNERGRID", (0, 0), (-1, -1), 0, line),
+                            ("BOX", (0, 0), (-1, -1), 0.9, violet_border)]))
         steps = analysis.get("steps") or []
         if steps:
             story.append(p("Recommended Solutions", heading))
@@ -306,24 +320,48 @@ def render_pdf(payload: dict) -> bytes:
                                 bulletText=f"{n}.") for n, step in enumerate(steps, 1)]
             command = (analysis.get("primary") or {}).get("fix_command", "")
             if command:
-                story += [Spacer(1, 4), p("Command (review before running)", small), command_box(command)]
+                story += [Spacer(1, 4), p("Suggested Action Command (review before running)", small), command_box(command)]
         if analysis.get("unverified"):
             story += [Spacer(1, 4), p("Could not be verified: " + ", ".join(analysis["unverified"]), small)]
 
-    for layer, items in _layers(results).items():
+    # Interactive Executive Section Index (click any layer to jump cleanly to details below)
+    if grouped:
+        story.append(p("Diagnostic Overview & Quick Jump Index", heading))
+        idx_rows = [[p("Layer (click to jump)", strong), p("Pass", strong), p("Warn", strong), p("Fail", strong), p("Total", strong)]]
+        for idx_num, (layer, items) in enumerate(grouped.items()):
+            c_map = {st: sum(1 for it in items if it.get("status") == st) for st in ("PASS", "WARN", "FAIL")}
+            link = Paragraph(
+                f'<a href="#layer_{idx_num}" color="#7C3AED"><u>{markup(layer)}</u></a>',
+                strong,
+            )
+            idx_rows.append([
+                link,
+                p(str(c_map["PASS"])),
+                p(str(c_map["WARN"])),
+                p(str(c_map["FAIL"])),
+                p(str(len(items))),
+            ])
+        story.append(table(idx_rows, [width - 68 * mm, 17 * mm, 17 * mm, 17 * mm, 17 * mm], header=True))
+
+    if results:
+        story.append(PageBreak())
+        story.append(p("Detailed Technical Breakdown by Layer", style("sec2", 13, bold, violet_deep, spaceAfter=6)))
+
+    for idx_num, (layer, items) in enumerate(grouped.items()):
         rows = [[p("Status", strong), p("Check", strong), p("Result", strong)]]
         tints = []
         for number, item in enumerate(items, 1):
             summary = item["summary"] if len(item["summary"]) <= 600 else item["summary"][:600] + "..."
             rows.append([status_cell(item["status"]), p(item["title"], strong), p(summary)])
             tints.append(tint(0, number, item["status"]))
-        story += [CondPageBreak(35 * mm), p(layer, heading),
+        anchor_title = Paragraph(f'<a name="layer_{idx_num}"/>{markup(layer)}', heading)
+        story += [CondPageBreak(35 * mm), anchor_title,
                   table(rows, [20 * mm, 48 * mm, width - 68 * mm], tints, header=True)]
 
     detailed = [r for r in results if _needs_detail(r)]
     detailed.sort(key=lambda r: {"FAIL": 0, "WARN": 1}.get(r["status"], 2))
     if detailed:
-        story += [CondPageBreak(50 * mm), p("Findings in Detail", heading)]
+        story += [CondPageBreak(50 * mm), p("Findings & Technical Evidence in Detail", heading)]
         for item in detailed:
             color = hexa(COLORS.get(item["status"], COLORS["SKIP"])[1])
             story += [CondPageBreak(30 * mm), Spacer(1, 6),
