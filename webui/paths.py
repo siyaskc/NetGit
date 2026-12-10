@@ -14,7 +14,19 @@ def root_dir() -> Path:
 
 
 def web_assets_dir() -> Path:
-    return root_dir() / "webui" / "assets"
+    """Locate bundled local HTML/CSS/JS assets in dev or frozen PyInstaller builds."""
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "webui" / "assets")
+        candidates.append(Path(meipass) / "assets")
+    candidates.append(Path(__file__).resolve().parent / "assets")
+    candidates.append(root_dir() / "webui" / "assets")
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if (resolved / "index.html").is_file() and (resolved / "styles.css").is_file():
+            return resolved
+    return (root_dir() / "webui" / "assets").resolve()
 
 
 def icon_path() -> Path:

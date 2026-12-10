@@ -6,6 +6,7 @@ explicitly requested via `--browser` / `NETGIT_BROWSER_UI=1`. Uses only the Pyth
 from __future__ import annotations
 
 import hmac
+import http.cookies
 import http.server
 import json
 import mimetypes
@@ -27,6 +28,58 @@ from .paths import web_assets_dir
 
 MAX_RPC_BYTES = 1_000_000
 MAX_UPLOAD_BYTES = 50_000_000
+SESSION_COOKIE_NAME = "netgit_token"
+
+_STATIC_MIME_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".htm": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+_ASSET_ATTR_RE = re.compile(
+    r"""\b(href|src)=("|')(?!https?://|data:|blob:|//|#|/_netgit/)([^"'?#]+\.(?:css|js|svg|png|ico|woff2))\2""",
+    re.IGNORECASE,
+)
+
+
+def _static_content_type(filename: str) -> str:
+    ext = Path(filename).suffix.lower()
+    if ext in _STATIC_MIME_TYPES:
+        return _STATIC_MIME_TYPES[ext]
+    ctype = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    if ctype.startswith("text/") or ctype == "application/javascript":
+        return f"{ctype}; charset=utf-8"
+    return ctype
+
+
+def _render_browser_html(html_text: str, token: str) -> str:
+    """Attach the session token to relative local asset tags and inject the NetGit bridge shim."""
+    quoted = quote(token, safe="")
+    rewritten = _ASSET_ATTR_RE.sub(
+        lambda m: f"{m.group(1)}={m.group(2)}{m.group(3)}?token={quoted}{m.group(2)}",
+        html_text,
+    )
+    bridge_tag = f'<script src="/_netgit/bridge.js?token={quoted}"></script>'
+    app_script_re = re.compile(r'<script\b[^>]*\bsrc=("|\')app\.js\?token=[^"\']+\1[^>]*></script>')
+    match = app_script_re.search(rewritten)
+    if match:
+        return f"{rewritten[:match.start()]}{bridge_tag}\n  {rewritten[match.start():]}"
+    if "</head>" in rewritten:
+        return rewritten.replace("</head>", f"  {bridge_tag}\n</head>", 1)
+    if "</body>" in rewritten:
+        return rewritten.replace("</body>", f"  {bridge_tag}\n</body>", 1)
+    return rewritten + bridge_tag
 
 _BRIDGE_JS = r"""(() => {
   'use strict';
@@ -217,14 +270,30 @@ class LocalBrowserServer:
             def log_message(self, format: str, *args: Any) -> None:
                 return
 
+            def _extract_cookie_token(self) -> str:
+                raw_cookie = self.headers.get("Cookie") or ""
+                if not raw_cookie:
+                    return ""
+                try:
+                    jar = http.cookies.SimpleCookie()
+                    jar.load(raw_cookie)
+                    morsel = jar.get(SESSION_COOKIE_NAME)
+                    return morsel.value if morsel is not None else ""
+                except (http.cookies.CookieError, ValueError):
+                    return ""
+
             def _check_auth(self, parsed) -> bool:
                 host = (self.headers.get("Host") or "").split(":")[0].lower()
                 if host not in ("127.0.0.1", "localhost"):
                     self._send_json(403, {"ok": False, "error": "Forbidden host"})
                     return False
                 qs = parse_qs(parsed.query)
-                candidate = (qs.get("token") or [""])[0] or (self.headers.get("X-NetGit-Token") or "")
-                if not candidate or not hmac.compare_digest(candidate, server_ref.token):
+                candidates = (
+                    (qs.get("token") or [""])[0],
+                    self.headers.get("X-NetGit-Token") or "",
+                    self._extract_cookie_token(),
+                )
+                if not any(candidate and hmac.compare_digest(candidate, server_ref.token) for candidate in candidates):
                     self._send_json(403, {"ok": False, "error": "Invalid or missing session token"})
                     return False
                 return True
@@ -321,19 +390,14 @@ class LocalBrowserServer:
                     return
 
                 if resolved.suffix.lower() == ".html":
-                    text = resolved.read_text(encoding="utf-8")
-                    tag = f'<script src="/_netgit/bridge.js?token={quote(server_ref.token)}"></script>'
-                    if '<script src="app.js"></script>' in text:
-                        text = text.replace('<script src="app.js"></script>', f"{tag}\n  <script src=\"app.js\"></script>", 1)
-                    else:
-                        text = text.replace("</body>", f"  {tag}\n</body>", 1)
-                    self._send_bytes(200, text.encode("utf-8"), "text/html; charset=utf-8")
+                    text = _render_browser_html(resolved.read_text(encoding="utf-8"), server_ref.token)
+                    extra_headers = {
+                        "Set-Cookie": f"{SESSION_COOKIE_NAME}={server_ref.token}; HttpOnly; SameSite=Strict; Path=/"
+                    }
+                    self._send_bytes(200, text.encode("utf-8"), "text/html; charset=utf-8", extra_headers)
                     return
 
-                ctype = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
-                if ctype.startswith("text/") or ctype == "application/javascript":
-                    ctype = f"{ctype}; charset=utf-8"
-                self._send_bytes(200, resolved.read_bytes(), ctype)
+                self._send_bytes(200, resolved.read_bytes(), _static_content_type(resolved.name))
 
             def do_POST(self) -> None:  # noqa: N802
                 parsed = urlparse(self.path)
