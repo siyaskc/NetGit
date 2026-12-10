@@ -1,3 +1,12 @@
+## NetGit 5.2.5
+
+**Fixes unstyled raw HTML in Linux browser fallback mode by authenticating local static UI assets (`styles.css`, `app.js`, `/_netgit/bridge.js`) via session cookies and tokenized URLs.**
+
+### What's new in 5.2.5
+
+- **Browser Fallback Cookie & Static Asset Serving (`webui/browser_server.py`):** Sets `HttpOnly; SameSite=Strict; Path=/` session cookies (`netgit_token=...`) on valid HTML page loads (`/`, `/index.html`, `/endpoint.html`), authenticates static assets (`.css`, `.js`, `.svg`, `.png`, `.ico`, `.woff2`) and `/_netgit/bridge.js` via `?token=`, `X-NetGit-Token`, or session cookie, and rewrites relative HTML asset references cleanly with `?token=` while keeping RPC/event/upload/download endpoints strictly loopback- and token-protected.
+- **Canonical Asset Path Resolution (`webui/paths.py`):** Resolves `webui/assets` cleanly across both dev checkouts and frozen `sys._MEIPASS` Linux/Windows bundles so `styles.css`, `app.js`, and `endpoint.html` never 404.
+
 ## NetGit 5.2.4
 
 **Fixes the Linux `CXXABI_1.3.15` / `libwebkit2gtk-4.1.so.0` startup crash (`GLib.GError`) on Kali Linux and newer distributions.**
@@ -114,7 +123,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v5.2.4.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.2.5.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

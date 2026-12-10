@@ -91,7 +91,7 @@ class Packaging(unittest.TestCase):
         self.assertEqual([e[0] for e in ns["a"].binaries], ["libwebkit2gtk-4.1.so.0", "libz.so.1"])
 
     def test_version_is_consistent_everywhere(self):
-        self.assertEqual(__version__, "5.2.4")
+        self.assertEqual(__version__, "5.2.5")
         self.assertEqual(build.SETUP.name, f"NetGit-Setup-v{__version__}.exe")
         for name in ("README.md", "RELEASE_NOTES.md", "installer.iss"):
             self.assertIn(__version__, (ROOT / name).read_text(encoding="utf-8"), name)

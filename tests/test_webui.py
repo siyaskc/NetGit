@@ -407,7 +407,7 @@ class BridgeEndToEnd(unittest.TestCase):
 
         # 2. Fast header info seed (non-blocking, preserves lazy _snapshot=None)
         init = self.bridge.get_initial_state()
-        self.assertEqual(init["version"], "5.2.4")
+        self.assertEqual(init["version"], "5.2.5")
         self.assertTrue(init["snapshot"]["hostname"])
         self.assertTrue(init["endpoint_info"]["available"])
         self.assertIsNone(self.bridge._snapshot)
@@ -665,7 +665,7 @@ class LinuxWebViewEnvironment(unittest.TestCase):
         )
         with urllib.request.urlopen(req) as resp:
             rpc_data = json.loads(resp.read().decode("utf-8"))
-            self.assertEqual(rpc_data["version"], "5.2.4")
+            self.assertEqual(rpc_data["version"], "5.2.5")
 
         # Disallowed/private RPC rejected cleanly (404)
         bad_req = urllib.request.Request(
@@ -685,6 +685,119 @@ class LinuxWebViewEnvironment(unittest.TestCase):
             rc = wapp.run_browser_fallback(bridge=NetGitBridge(runner=FakeRunner(), automation=False, store=c.ConfigStore(Path(folder.name) / "cfg2.json", FakeProtector())), open_browser=False)
             self.assertEqual(rc, 1)
             self.assertIn("python cli.py", buf.getvalue())
+
+    def test_browser_server_serves_styled_assets_cookies_and_bridge_shim(self):
+        import http.cookiejar
+        import json
+        import shutil
+        import sys
+        import urllib.error
+        import urllib.request
+        from unittest import mock
+        from webui.browser_server import LocalBrowserServer, SESSION_COOKIE_NAME
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        bridge = NetGitBridge(
+            runner=FakeRunner(),
+            store=c.ConfigStore(Path(folder.name) / "cfg.json", FakeProtector()),
+            automation=False,
+        )
+        server = LocalBrowserServer(bridge, assets_dir=ASSETS)
+        entry_url = server.start()
+        self.addCleanup(server.stop)
+
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+        # Initial /index.html?token=... sets HttpOnly SameSite=Strict session cookie and rewrites asset URLs
+        with opener.open(entry_url) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/html", resp.headers.get("Content-Type", ""))
+            set_cookie = resp.headers.get("Set-Cookie", "")
+            self.assertIn(f"{SESSION_COOKIE_NAME}={server.token}", set_cookie)
+            self.assertIn("HttpOnly", set_cookie)
+            self.assertIn("SameSite=Strict", set_cookie)
+            html_body = resp.read().decode("utf-8")
+            self.assertIn(f"styles.css?token={server.token}", html_body)
+            self.assertIn(f"app.js?token={server.token}", html_body)
+            self.assertIn(f"/_netgit/bridge.js?token={server.token}", html_body)
+
+        # Cookie-authenticated requests WITHOUT ?token= must return 200 with valid Content-Type
+        with opener.open(f"{server.base_url}/styles.css") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/css", resp.headers.get("Content-Type", ""))
+            css_text = resp.read().decode("utf-8")
+            self.assertIn("--bg-canvas", css_text)
+            self.assertTrue(len(css_text) > 1000)
+
+        with opener.open(f"{server.base_url}/app.js") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("application/javascript", resp.headers.get("Content-Type", ""))
+            js_text = resp.read().decode("utf-8")
+            self.assertIn("hydrateFromBackend", js_text)
+            self.assertTrue(len(js_text) > 1000)
+
+        with opener.open(f"{server.base_url}/_netgit/bridge.js") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("application/javascript", resp.headers.get("Content-Type", ""))
+            bridge_text = resp.read().decode("utf-8")
+            self.assertIn("window.pywebview", bridge_text)
+            self.assertIn(server.token, bridge_text)
+
+        # Secondary endpoint.html page also injects bridge shim and tokenized styles.css
+        with opener.open(f"{server.base_url}/endpoint.html?token={server.token}") as resp:
+            self.assertEqual(resp.status, 200)
+            ep_html = resp.read().decode("utf-8")
+            self.assertIn(f"styles.css?token={server.token}", ep_html)
+            self.assertIn(f"/_netgit/bridge.js?token={server.token}", ep_html)
+
+        # Tokenized URLs extracted from HTML also work cleanly without cookies
+        for rel in (f"/styles.css?token={server.token}", f"/app.js?token={server.token}", f"/_netgit/bridge.js?token={server.token}"):
+            with urllib.request.urlopen(f"{server.base_url}{rel}") as resp:
+                self.assertEqual(resp.status, 200)
+                expected_ct = "text/css" if rel.startswith("/styles.css") else "application/javascript"
+                self.assertIn(expected_ct, resp.headers.get("Content-Type", ""))
+                self.assertTrue(len(resp.read()) > 100)
+
+        # Unauthenticated static asset requests AND non-loopback Host headers remain forbidden (403)
+        for bad_url in (
+            f"{server.base_url}/styles.css",
+            f"{server.base_url}/app.js",
+            f"{server.base_url}/_netgit/bridge.js",
+            f"{server.base_url}/_netgit/events",
+        ):
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_url)
+            self.assertEqual(ctx.exception.code, 403)
+
+        bad_host_req = urllib.request.Request(
+            f"{server.base_url}/styles.css?token={server.token}",
+            headers={"Host": "evil.example"},
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx_host:
+            urllib.request.urlopen(bad_host_req)
+        self.assertEqual(ctx_host.exception.code, 403)
+
+        # Cookie-authenticated POST RPC works when valid session cookie is present
+        cookie_rpc = urllib.request.Request(
+            f"{server.base_url}/_netgit/api/get_initial_state",
+            data=json.dumps({"args": []}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with opener.open(cookie_rpc) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(json.loads(resp.read().decode("utf-8"))["version"], "5.2.5")
+
+        # Frozen _MEIPASS bundle resolves webui/assets cleanly without 404
+        meipass_dir = Path(folder.name) / "meipass_bundle"
+        bundled_assets = meipass_dir / "webui" / "assets"
+        bundled_assets.mkdir(parents=True)
+        for fname in ("index.html", "styles.css", "app.js", "endpoint.html"):
+            shutil.copy2(ASSETS / fname, bundled_assets / fname)
+        with mock.patch.object(sys, "_MEIPASS", str(meipass_dir), create=True):
+            self.assertEqual(web_assets_dir(), bundled_assets.resolve())
 
 
 if __name__ == "__main__":
