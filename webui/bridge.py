@@ -150,12 +150,19 @@ def _serialize_topology(data: TopologyData) -> dict[str, Any]:
         "dns_servers": list(data.dns_servers),
         "hops": [dict(h) for h in data.hops],
         "neighbors": [
-            {"ip": n.ip, "mac": n.mac, "state": n.state, "role": n.role}
+            {
+                "ip": n.ip,
+                "mac": n.mac,
+                "state": n.state,
+                "role": n.role,
+                "device_kind": getattr(n, "device_kind", "endpoint"),
+            }
             for n in data.neighbors
         ],
         "routes": [dict(r) for r in data.routes],
         "internet_ok": data.internet_ok,
         "anonymized": data.anonymized,
+        "device_info": dict(getattr(data, "device_info", None) or {}),
         "text": format_topology_text(data),
     }
 
@@ -288,6 +295,11 @@ class NetGitBridge:
         self._ws_job = None
         self._ws_capture_path: Path | None = None
 
+        self._ep_window = None
+        self._ep_job = None
+        self._ep_last_progress: dict[str, Any] | None = None
+        self._ep_last_outcome: dict[str, Any] | None = None
+
         self._limiter = RateLimiter(4, 60)
         self._threat_cancel: threading.Event | None = None
         self._busy_sections: set[str] = set()
@@ -312,14 +324,21 @@ class NetGitBridge:
             if item is None:
                 break
             event_name, payload = item
-            win = self._window
-            if win is None or self._closing.is_set():
+            if self._closing.is_set():
+                continue
+            targets = [w for w in (self._window, self._ep_window) if w is not None]
+            if not targets:
                 continue
             try:
                 encoded = json.dumps({"event": event_name, "data": payload}, ensure_ascii=False)
-                win.evaluate_js(f"window.__netgitEvent && window.__netgitEvent({encoded})")
+                script = f"window.__netgitEvent && window.__netgitEvent({encoded})"
             except Exception:
-                pass
+                continue
+            for win in targets:
+                try:
+                    win.evaluate_js(script)
+                except Exception:
+                    pass
 
     def _emit(self, event_name: str, payload: dict[str, Any]) -> None:
         if self._closing.is_set():
@@ -329,7 +348,7 @@ class NetGitBridge:
                 self._external_event_cb(event_name, payload)
             except Exception:
                 pass
-        if self._window is not None:
+        if self._window is not None or self._ep_window is not None:
             self._ensure_dispatcher()
             self._event_queue.put((event_name, payload))
 
@@ -353,6 +372,11 @@ class NetGitBridge:
         if self._ws_job is not None:
             try:
                 self._ws_job.cancel()
+            except Exception:
+                pass
+        if self._ep_job is not None:
+            try:
+                self._ep_job.cancel()
             except Exception:
                 pass
         if self._threat_cancel is not None:
@@ -418,19 +442,20 @@ class NetGitBridge:
             for m in MODULES
         ]
         presets = [{"key": k, "label": label, "modules": list(mods)} for k, (label, mods) in PRESETS.items()]
-        snap_data = _snapshot_payload(self._snapshot) if self._snapshot is not None else {
-            "hostname": osinfo.SYSTEM,
-            "os": osinfo.SYSTEM,
-            "adapter": "Detecting...",
-            "local_ip": "-",
-            "gateway": "",
-            "subnet": "",
-            "dns_servers": [],
-            "mtu": "",
-            "link_speed": "",
-            "wifi_signal": "",
-            "is_admin": osinfo.is_admin(),
-        }
+        if self._snapshot is not None:
+            snap_data = _snapshot_payload(self._snapshot)
+        else:
+            fast = Snapshot.fast_header_info()
+            snap_data = {
+                **fast,
+                "gateway": "",
+                "subnet": "",
+                "dns_servers": [],
+                "mtu": "",
+                "link_speed": "",
+                "wifi_signal": "",
+                "is_admin": osinfo.is_admin(),
+            }
         report_data = (
             _report_bundle(self._report, self._analysis, self._snapshot)
             if self._report is not None else None
@@ -457,6 +482,7 @@ class NetGitBridge:
             "update_info": self._serialize_update(self._update_info) if self._update_info else None,
             "connectors": self._connector_summary(),
             "ai": self._ai_summary(),
+            "endpoint_info": self.ep_status(),
         }
         if self._automation and not self._init_started:
             self._init_started = True
@@ -715,6 +741,10 @@ class NetGitBridge:
                 for t_name, st in mon.stats.items()
             ]
 
+            link_speed = ""
+            if self._snapshot and self._snapshot.active_adapter:
+                link_speed = str(self._snapshot.active_adapter.get("link_speed") or "")
+
             self._emit("watch_sample", {
                 "running": True,
                 "target": target,
@@ -723,10 +753,17 @@ class NetGitBridge:
                 "verdict_level": verdict_level,
                 "event": event_entry,
                 "events": list(mon.events),
+                "throughput": {
+                    "down_mbps": mon.down_mbps,
+                    "up_mbps": mon.up_mbps,
+                    "peak_down_mbps": round(mon.peak_down_mbps, 2),
+                    "link_speed": link_speed,
+                    "history": list(mon.speed_history),
+                },
             })
 
         try:
-            mon = WatchMonitor(targets, self._runner, interval=interval, on_sample=on_sample)
+            mon = WatchMonitor(targets, self._runner, interval=interval, on_sample=on_sample, track_throughput=True)
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
         holder["mon"] = mon
@@ -1580,3 +1617,105 @@ class NetGitBridge:
             return {"ok": False, "error": "Only web URLs may be opened."}
         open_unelevated(target)
         return {"ok": True}
+
+    # ------------------------------------------------------------------
+    # Endpoint Security (Background Runner & Dedicated Window)
+    # ------------------------------------------------------------------
+    def ep_status(self) -> dict[str, Any]:
+        from core.endpoint_check import locate_tools
+        tools = locate_tools()
+        return {
+            "ok": True,
+            "available": tools.available,
+            "platform": osinfo.SYSTEM,
+            "is_admin": osinfo.is_admin(),
+            "expected_checks": tools.expected_checks,
+            "running": self._ep_job is not None,
+            "progress": dict(self._ep_last_progress or {}),
+            "result": dict(self._ep_last_outcome or {}) if self._ep_last_outcome else None,
+            "window_open": self._ep_window is not None,
+        }
+
+    def open_endpoint_window(self) -> dict[str, Any]:
+        if self._window is None:
+            return {"ok": True, "opened": False, "headless": True}
+        win = self._ep_window
+        if win is not None:
+            try:
+                win.restore()
+                win.show()
+                return {"ok": True, "opened": True, "reused": True}
+            except Exception:
+                self._ep_window = None
+        try:
+            from webui.app import create_endpoint_window
+            win = create_endpoint_window(self)
+            self._ep_window = win
+
+            def on_closed():
+                self._ep_window = None
+
+            win.events.closed += on_closed
+            return {"ok": True, "opened": True, "reused": False}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def ep_start(self, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        from core.endpoint_check import EndpointJob, locate_tools
+        params = params or {}
+        if self._ep_job is not None:
+            return {"ok": False, "error": "An Endpoint Security scan is already running."}
+        tools = locate_tools()
+        if not tools.available:
+            return {"ok": False, "error": "Endpoint Security scripts are missing from tools/endpoint_check."}
+        label = str(params.get("label") or "").strip()
+        job = EndpointJob(
+            tools=tools,
+            label=label,
+            on_progress=self._on_ep_progress,
+        )
+        self._ep_job = job
+        self._ep_last_progress = {
+            "done": 0,
+            "total": tools.expected_checks,
+            "percent": 1,
+            "current": "Starting Endpoint Security scan in background...",
+            "line": "Starting Endpoint Security scan in background...",
+            "elapsed_s": 0.0,
+        }
+        self._emit("ep_started", {"total": tools.expected_checks, "label": job.label})
+
+        def work():
+            try:
+                outcome = job.run()
+            except Exception as exc:
+                from core.endpoint_check import EndpointOutcome
+                outcome = EndpointOutcome(ok=False, error=str(exc))
+            payload = outcome.to_dict()
+            with self._lock:
+                self._ep_job = None
+                self._ep_last_outcome = payload
+            self._emit("ep_done", payload)
+
+        threading.Thread(target=work, daemon=True, name="netgit-endpoint-check").start()
+        return {"ok": True, "total": tools.expected_checks}
+
+    def _on_ep_progress(self, progress: dict[str, Any]) -> None:
+        self._ep_last_progress = dict(progress)
+        self._emit("ep_progress", progress)
+
+    def ep_cancel(self) -> dict[str, Any]:
+        job = self._ep_job
+        if job is not None:
+            job.cancel()
+        return {"ok": True, "cancelling": job is not None}
+
+    def ep_open_report(self, kind: str = "html") -> dict[str, Any]:
+        from engine.external import open_unelevated
+        res = self._ep_last_outcome or {}
+        key = {"html": "html_path", "pdf": "pdf_path", "folder": "report_dir"}.get(kind, "html_path")
+        target = str(res.get(key) or "").strip()
+        if not target or not Path(target).exists():
+            return {"ok": False, "error": f"No {kind.upper()} output available yet."}
+        open_unelevated(target)
+        return {"ok": True, "path": target}

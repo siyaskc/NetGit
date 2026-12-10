@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetGit — Endpoint Security</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .ep-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: var(--bg-canvas);
+    }
+    .ep-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 20px 24px 32px;
+      background: radial-gradient(circle at 85% 6%, rgba(147, 51, 234, 0.08), transparent 40%), var(--bg-canvas);
+    }
+    .ep-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .ep-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 900px) {
+      .ep-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="ep-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-badge">
+          <div class="brand-orb">
+            <svg width="20" height="20" viewBox="0 0 44 44" fill="none" aria-hidden="true">
+              <circle cx="22" cy="22" r="19" stroke="#A855F7" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="3 3" />
+              <line x1="11" y1="31" x2="23" y2="10.5" stroke="#A855F7" stroke-width="2.8" stroke-linecap="round" />
+              <line x1="23" y1="10.5" x2="34" y2="28.5" stroke="#9333EA" stroke-width="2.8" stroke-linecap="round" />
+              <line x1="11" y1="31" x2="34" y2="28.5" stroke="#C084FC" stroke-width="2.4" stroke-linecap="round" />
+              <circle cx="23" cy="10.5" r="5" fill="#9333EA" stroke="#FFFFFF" stroke-width="1.5" />
+              <circle cx="23" cy="10.5" r="1.8" fill="#FFFFFF" />
+              <circle cx="11" cy="31" r="4.8" fill="#C084FC" stroke="#9333EA" stroke-width="1.5" />
+              <circle cx="11" cy="31" r="1.6" fill="#7C3AED" />
+              <circle cx="34" cy="28.5" r="5" fill="#8B5CF6" stroke="#E9D5FF" stroke-width="1.5" />
+              <circle cx="34" cy="28.5" r="1.7" fill="#FFFFFF" />
+            </svg>
+          </div>
+          <span class="brand-title">NetGit</span>
+          <span class="version-chip mono">Endpoint Security</span>
+        </div>
+        <span id="ep-admin-pill" class="admin-pill std">CHECKING RIGHTS</span>
+        <span id="ep-script-meta" class="skeuo-well ctx-pill mono">Read-only system audit</span>
+      </div>
+      <div class="topbar-right">
+        <input id="ep-search" class="skeuo-input" style="width:200px;" type="text" placeholder="Filter findings..." />
+        <button id="ep-start-btn" type="button" class="btn-violet">Run Security Audit</button>
+        <button id="ep-cancel-btn" type="button" class="btn-skeuo" disabled>Cancel</button>
+      </div>
+    </header>
+
+    <main class="ep-body">
+      <div class="ep-inner">
+        <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+            <div>
+              <div class="page-title" style="font-size:19px;">Background Endpoint Security Audit</div>
+              <div class="page-subtitle">Executes NetGit's bundled read-only EndpointCheck suite without blocking the main workspace.</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <input id="ep-label-inp" class="skeuo-input" style="width:210px;" type="text" placeholder="System label (optional)" />
+              <button id="ep-open-html-btn" type="button" class="btn-skeuo" disabled>Open HTML Report</button>
+              <button id="ep-open-pdf-btn" type="button" class="btn-skeuo" disabled>Open PDF Report</button>
+              <button id="ep-open-dir-btn" type="button" class="btn-skeuo" disabled>Open Folder</button>
+            </div>
+          </div>
+
+          <div class="progress-track">
+            <div id="ep-bar" class="progress-fill-violet" style="width:0%;"></div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:12px;" class="mono">
+            <span id="ep-status" style="color:var(--text-primary);">Ready. Press Run Security Audit to inspect endpoint hardening.</span>
+            <span id="ep-tally" style="color:var(--violet-soft);">0 / 65 checks</span>
+          </div>
+        </div>
+
+        <div class="ep-kpi-grid">
+          <div class="skeuo-card card-pad">
+            <div class="card-kicker">Critical</div>
+            <div id="ep-cnt-critical" class="card-big-val" style="color:var(--fail-color);">0</div>
+          </div>
+          <div class="skeuo-card card-pad">
+            <div class="card-kicker">High</div>
+            <div id="ep-cnt-high" class="card-big-val" style="color:#FB923C;">0</div>
+          </div>
+          <div class="skeuo-card card-pad">
+            <div class="card-kicker">Medium</div>
+            <div id="ep-cnt-medium" class="card-big-val" style="color:var(--warn-color);">0</div>
+          </div>
+          <div class="skeuo-card card-pad">
+            <div class="card-kicker">Low</div>
+            <div id="ep-cnt-low" class="card-big-val" style="color:var(--violet-soft);">0</div>
+          </div>
+          <div class="skeuo-card card-pad">
+            <div class="card-kicker">Good Checks</div>
+            <div id="ep-cnt-good" class="card-big-val" style="color:var(--pass-color);">0</div>
+          </div>
+          <div class="skeuo-card card-pad">
+            <div class="card-kicker">Not Checked</div>
+            <div id="ep-cnt-not" class="card-big-val" style="color:var(--text-secondary);">0</div>
+          </div>
+        </div>
+
+        <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span style="font-size:13.5px; font-weight:700; color:#FFFFFF;">Security Findings &amp; Proof of Concept</span>
+            <div id="ep-filter-pills" style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" data-sev="ALL" class="btn-violet ep-filter-btn" style="padding:5px 11px; font-size:11px;">All</button>
+              <button type="button" data-sev="CRITICAL" class="btn-skeuo ep-filter-btn" style="padding:5px 11px; font-size:11px;">Critical</button>
+              <button type="button" data-sev="HIGH" class="btn-skeuo ep-filter-btn" style="padding:5px 11px; font-size:11px;">High</button>
+              <button type="button" data-sev="MEDIUM" class="btn-skeuo ep-filter-btn" style="padding:5px 11px; font-size:11px;">Medium</button>
+              <button type="button" data-sev="LOW" class="btn-skeuo ep-filter-btn" style="padding:5px 11px; font-size:11px;">Low</button>
+            </div>
+          </div>
+          <div id="ep-findings" style="display:flex; flex-direction:column; gap:10px;">
+            <div class="skeuo-well" style="padding:14px; font-size:12px; color:var(--text-secondary);">
+              No Endpoint Security scan completed in this session yet.
+            </div>
+          </div>
+        </div>
+
+        <details class="skeuo-card card-pad" open>
+          <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:var(--violet-soft);">Live Execution Console Output</summary>
+          <pre id="ep-log-box" class="skeuo-well mono" style="margin-top:10px; padding:12px; max-height:220px; overflow-y:auto; font-size:11px; color:#DDD6FE; white-space:pre-wrap;">Ready.</pre>
+        </details>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const api = () => (window.pywebview && window.pywebview.api ? window.pywebview.api : null);
+
+      const st = { sevFilter: 'ALL', query: '', result: null, log: [] };
+
+      function pillClass(sev) {
+        if (sev === 'CRITICAL' || sev === 'HIGH') return 'pill-fail';
+        if (sev === 'MEDIUM') return 'pill-warn';
+        if (sev === 'LOW') return 'pill-violet';
+        return 'pill-pass';
+      }
+
+      function renderFindings() {
+        const box = $('ep-findings');
+        const res = st.result;
+        if (!res) return;
+        const findings = (res.findings || []).filter((f) => {
+          if (st.sevFilter !== 'ALL' && f.severity !== st.sevFilter) return false;
+          if (!st.query) return true;
+          const q = st.query.toLowerCase();
+          return `${f.title} ${f.description} ${f.recommendation}`.toLowerCase().includes(q);
+        });
+        if (!findings.length) {
+          box.innerHTML = `<div class="skeuo-well" style="padding:14px; font-size:12px; color:${res.ok && !(res.findings || []).length ? 'var(--pass-color)' : 'var(--text-secondary)'};">
+            ${res.ok && !(res.findings || []).length ? 'All checked items passed cleanly — zero issues reported.' : 'No findings match the current filter.'}
+          </div>`;
+          return;
+        }
+        box.innerHTML = findings.map((f) => `
+          <details class="skeuo-well" style="padding:12px 14px;" ${f.severity === 'CRITICAL' || f.severity === 'HIGH' ? 'open' : ''}>
+            <summary style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:10px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="mono" style="font-size:11px; color:var(--text-muted);">${esc(f.id)}</span>
+                <span class="status-pill ${pillClass(f.severity)}">${esc(f.severity)}</span>
+                <strong style="color:#FFFFFF; font-size:13px;">${esc(f.title)}</strong>
+              </div>
+              <span class="mono" style="font-size:10.5px; color:var(--violet-soft);">${esc(f.poc_id || '')}</span>
+            </summary>
+            <div style="margin-top:10px; font-size:12px; color:var(--text-secondary); line-height:1.5;">
+              <div>${esc(f.description)}</div>
+              ${f.recommendation ? `<div style="margin-top:8px; color:#FFFFFF;"><strong style="color:var(--violet-soft);">Recommendation:</strong> ${esc(f.recommendation)}</div>` : ''}
+              ${f.poc_text ? `<pre class="mono" style="margin-top:8px; padding:10px; background:#0D0E12; border-radius:10px; color:#DDD6FE; font-size:11px; overflow-x:auto;">${esc(f.poc_text)}</pre>` : ''}
+            </div>
+          </details>
+        `).join('');
+      }
+
+      function applyOutcome(res) {
+        if (!res) return;
+        st.result = res;
+        $('ep-start-btn').disabled = false;
+        $('ep-cancel-btn').disabled = true;
+        $('ep-bar').style.width = res.ok ? '100%' : '0%';
+        const sc = res.severity_counts || {};
+        $('ep-cnt-critical').textContent = String(sc.critical ?? (res.findings || []).filter((f) => f.severity === 'CRITICAL').length);
+        $('ep-cnt-high').textContent = String(sc.high ?? (res.findings || []).filter((f) => f.severity === 'HIGH').length);
+        $('ep-cnt-medium').textContent = String(sc.medium ?? (res.findings || []).filter((f) => f.severity === 'MEDIUM').length);
+        $('ep-cnt-low').textContent = String(sc.low ?? (res.findings || []).filter((f) => f.severity === 'LOW').length);
+        $('ep-cnt-good').textContent = String(res.good || 0);
+        $('ep-cnt-not').textContent = String(res.not_checked || 0);
+        $('ep-open-html-btn').disabled = !res.html_path;
+        $('ep-open-pdf-btn').disabled = !res.pdf_path;
+        $('ep-open-dir-btn').disabled = !res.report_dir;
+        $('ep-tally').textContent = `${res.checks_done || 0} / ${res.checks_total || 0} checks`;
+        if (res.cancelled) $('ep-status').textContent = 'Endpoint Security scan cancelled.';
+        else if (!res.ok) $('ep-status').textContent = res.error || 'Endpoint Security check could not complete.';
+        else $('ep-status').textContent = `Completed in ${res.duration_s || 0}s — GOOD ${res.good}, BAD ${res.bad}, NOT CHECKED ${res.not_checked}`;
+        if (Array.isArray(res.log_lines) && res.log_lines.length) {
+          $('ep-log-box').textContent = res.log_lines.join('\n');
+        }
+        renderFindings();
+      }
+
+      function applyStatus(s) {
+        if (!s) return;
+        $('ep-script-meta').textContent = `${s.platform} • ${s.expected_checks} checks`;
+        const pill = $('ep-admin-pill');
+        pill.textContent = s.is_admin ? 'ADMIN / ELEVATED' : 'STANDARD USER';
+        pill.className = `admin-pill ${s.is_admin ? '' : 'std'}`;
+        $('ep-tally').textContent = `0 / ${s.expected_checks || 65} checks`;
+        if (s.running) {
+          $('ep-start-btn').disabled = true;
+          $('ep-cancel-btn').disabled = false;
+          const p = s.progress || {};
+          $('ep-bar').style.width = `${p.percent || 4}%`;
+          $('ep-status').textContent = p.current || 'Running background Endpoint Security audit...';
+          if (p.total) $('ep-tally').textContent = `${p.done || 0} / ${p.total} checks`;
+        }
+        if (s.result) applyOutcome(s.result);
+      }
+
+      window.__netgitEvent = (msg) => {
+        if (!msg || !msg.event) return;
+        const d = msg.data || {};
+        if (msg.event === 'ep_started') {
+          st.log = ['Starting Endpoint Security scan in background...'];
+          $('ep-log-box').textContent = st.log[0];
+          $('ep-start-btn').disabled = true;
+          $('ep-cancel-btn').disabled = false;
+          $('ep-bar').style.width = '3%';
+          $('ep-tally').textContent = `0 / ${d.total || 65} checks`;
+        } else if (msg.event === 'ep_progress') {
+          $('ep-bar').style.width = `${Math.max(2, Math.min(99, d.percent || 0))}%`;
+          $('ep-status').textContent = d.current || 'Checking...';
+          $('ep-tally').textContent = `${d.done || 0} / ${d.total || 65} checks (${d.elapsed_s || 0}s)`;
+          if (d.line) {
+            st.log.push(d.line);
+            if (st.log.length > 200) st.log.shift();
+            const lb = $('ep-log-box');
+            lb.textContent = st.log.join('\n');
+            lb.scrollTop = lb.scrollHeight;
+          }
+        } else if (msg.event === 'ep_done') {
+          applyOutcome(d);
+        }
+      };
+
+      function bind() {
+        $('ep-start-btn').addEventListener('click', async () => {
+          const a = api();
+          if (!a) return;
+          const res = await a.ep_start({ label: $('ep-label-inp').value });
+          if (!res.ok) $('ep-status').textContent = res.error || 'Unable to start Endpoint Security check.';
+        });
+        $('ep-cancel-btn').addEventListener('click', () => api() && api().ep_cancel());
+        $('ep-open-html-btn').addEventListener('click', () => api() && api().ep_open_report('html'));
+        $('ep-open-pdf-btn').addEventListener('click', () => api() && api().ep_open_report('pdf'));
+        $('ep-open-dir-btn').addEventListener('click', () => api() && api().ep_open_report('folder'));
+        $('ep-search').addEventListener('input', (e) => { st.query = e.target.value || ''; renderFindings(); });
+        document.querySelectorAll('.ep-filter-btn').forEach((b) => {
+          b.addEventListener('click', () => {
+            st.sevFilter = b.dataset.sev;
+            document.querySelectorAll('.ep-filter-btn').forEach((x) => {
+              x.className = `ep-filter-btn ${x.dataset.sev === st.sevFilter ? 'btn-violet' : 'btn-skeuo'}`;
+            });
+            renderFindings();
+          });
+        });
+      }
+
+      document.addEventListener('DOMContentLoaded', () => {
+        bind();
+        let booted = false;
+        const tryBoot = async () => {
+          if (booted || !api()) return;
+          booted = true;
+          applyStatus(await api().ep_status());
+        };
+        window.addEventListener('pywebviewready', tryBoot);
+        tryBoot();
+        const poll = setInterval(() => { if (booted) clearInterval(poll); else tryBoot(); }, 40);
+      });
+    })();
+  </script>
+</body>
+</html>

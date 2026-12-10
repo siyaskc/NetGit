@@ -1,3 +1,15 @@
+## NetGit 5.2.2
+
+**Electric Violet three-dot branding, unified desktop chrome, live bottom-rail AI assistant mascot, structural pictorial topology, throughput Watch metrics, styled interactive PDF reports, and dedicated Endpoint Security background runner.**
+
+### What's new in 5.2.2
+
+- **NetGit Electric Violet Node Branding & Unified Chrome:** Replaced the sunburst logo with the NetGit connected three-dot node mark (`#9333EA` / `#A855F7` / `#C084FC`) across both desktop header/icons (`core/logo.py`) and offline HTML assets, unified top bar surface colors, and synced Windows 11 native DWM caption bar colors.
+- **Interactive Bottom-Navigation Assistant Bot:** Placed the matte charcoal & violet character bot directly at the bottom of the main navigation tabs with `"Hi, I am your assistant. I am your AI assistant."`, proximity cursor glance, animated Hello wave gesture, and click-to-open Chat navigation (honoring reduced-motion flags).
+- **Smooth Resizable Navigation Rail & Fast Local Seeding:** Replaced fixed `Wide View` with draggable sidebar resizing, `A−` / `A+` navigation rail controls, window-resize adaptation, and sub-10ms local hostname/OS/IP startup seeding.
+- **Structural Pictorial Topology & Watch Throughput Telemetry:** Classifies detected host/neighbor device roles (`Workstation / PC`, `Router / Gateway`, `Server`, `Switch`, `Firewall`), adds an interactive SVG structural network map, and surfaces live `Average Latency`, `Live Jitter`, `Download / Upload Mbps`, and `Active Link / Peak` telemetry on Watch Mode.
+- **Interactive UI-Styled PDF Reports & Background Endpoint Security Window:** Redesigned Executive PDF & HTML exports with Matte Charcoal + Electric Violet headers and clickable internal layer navigation links, and integrated the 65-check Windows / 66-check Linux `EndpointCheck` suite running in background with a dedicated results & PoC window.
+
 ## NetGit 5.2.1
 
 **Full `5.1.0` feature and module parity restored on the Matte Charcoal-Black & Electric Violet `pywebview` UI.** Read-only by design, 100% offline local HTML5/CSS3/Vanilla JS, default export anonymization preserved.
@@ -83,7 +95,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v5.2.1.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.2.2.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

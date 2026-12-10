@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import ipaddress
+import os
+import socket
+import sys
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import osinfo
 from .netutil import is_apipa
 
 SNAPSHOT_SCRIPT = r"""
@@ -13,8 +17,8 @@ function Grab($name, [scriptblock]$block) {
   try { @(& $block) } catch { $script:errors += ($name + ': ' + $_.Exception.Message); @() }
 }
 $computer = Grab 'computer' {
-  $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-  $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+  $os = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber -ErrorAction Stop
+  $cs = Get-CimInstance Win32_ComputerSystem -Property Domain,PartOfDomain,UserName -ErrorAction Stop
   [pscustomobject]@{ hostname=$env:COMPUTERNAME; os=$os.Caption; build=$os.BuildNumber;
     domain=$cs.Domain; domain_joined=[bool]$cs.PartOfDomain; user=$cs.UserName }
 }
@@ -89,6 +93,72 @@ class Snapshot:
             **{key: as_list(raw.get(key)) for key in (
                 "adapters", "ip_addresses", "ip_interfaces", "routes", "dns", "profiles", "errors")},
         )
+
+    @classmethod
+    def fast_header_info(cls, system: str = osinfo.SYSTEM) -> dict[str, Any]:
+        """Instant sub-10ms local hostname, OS, IP & adapter seed before slow CIM/PowerShell finishes."""
+        hostname = os.environ.get("COMPUTERNAME") or socket.gethostname() or os.environ.get("HOSTNAME") or "This PC"
+        os_label = system
+        if system == "Windows":
+            try:
+                winver = sys.getwindowsversion()
+                os_label = f"Windows {'11' if winver.build >= 22000 else '10'}"
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as k:
+                    prod = str(winreg.QueryValueEx(k, "ProductName")[0] or "").strip()
+                    if winver.build >= 22000 and "Windows 10" in prod:
+                        prod = prod.replace("Windows 10", "Windows 11")
+                    if prod:
+                        os_label = prod
+            except Exception:
+                pass
+        elif system == "Linux":
+            try:
+                with open("/etc/os-release", encoding="utf-8", errors="replace") as f:
+                    os_label = osinfo.parse_os_release(f.read())
+            except OSError:
+                os_label = "Linux"
+
+        local_ip = ""
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.settimeout(0.05)
+                s.connect(("1.1.1.1", 80))
+                local_ip = s.getsockname()[0]
+        except OSError:
+            try:
+                cand = socket.gethostbyname(hostname)
+                if cand and not cand.startswith("127."):
+                    local_ip = cand
+            except OSError:
+                local_ip = ""
+
+        adapter_hint = ""
+        if system == "Linux":
+            try:
+                with open("/proc/net/route", encoding="utf-8", errors="replace") as f:
+                    for line in f.read().splitlines()[1:]:
+                        cols = line.split()
+                        if len(cols) >= 2 and cols[1] == "00000000":
+                            adapter_hint = cols[0]
+                            break
+            except OSError:
+                pass
+        if not adapter_hint:
+            try:
+                if hasattr(socket, "if_nameindex"):
+                    names = [n for _, n in socket.if_nameindex() if n and not n.lower().startswith(("lo", "loopback"))]
+                    if names:
+                        adapter_hint = names[0]
+            except OSError:
+                pass
+
+        return {
+            "hostname": hostname,
+            "os": os_label,
+            "adapter": adapter_hint or ("Detecting interface..." if not local_ip else "Active Interface"),
+            "local_ip": local_ip or "-",
+        }
 
     @classmethod
     def collect(cls, runner) -> "Snapshot":
