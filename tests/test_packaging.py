@@ -67,8 +67,31 @@ class Packaging(unittest.TestCase):
         self.assertTrue(any("endpoint_check" in d for d in data_args))
         self.assertIn("--uac-admin", build.pyinstaller_args("windows"))
 
+    def test_linux_spec_excludes_host_cxx_runtime_libraries(self):
+        sample_entries = [
+            ("libstdc++.so.6", "/usr/lib/x86_64-linux-gnu/libstdc++.so.6", "BINARY"),
+            ("nested/libstdc++.so.6.0.30", "/usr/lib/libstdc++.so.6.0.30", "BINARY"),
+            ("libgcc_s.so.1", "/lib/x86_64-linux-gnu/libgcc_s.so.1", "BINARY"),
+            ("libwebkit2gtk-4.1.so.0", "/usr/lib/libwebkit2gtk-4.1.so.0", "BINARY"),
+            ("libz.so.1", "/lib/libz.so.1", "BINARY"),
+        ]
+        filtered = build.filter_linux_binaries(sample_entries)
+        self.assertEqual([e[0] for e in filtered], ["libwebkit2gtk-4.1.so.0", "libz.so.1"])
+
+        spec_src = "a = Analysis(['app.py'])\npyz = PYZ(a.pure)\n"
+        patched = build.patch_linux_spec(spec_src)
+        self.assertIn("_NETGIT_EXCLUDED_LINUX_BINS", patched)
+        self.assertEqual(build.patch_linux_spec(patched), patched)
+
+        ns = {
+            "Analysis": lambda *_a, **_k: type("A", (), {"pure": [], "binaries": list(sample_entries)})(),
+            "PYZ": lambda *_a: None,
+        }
+        exec(compile(patched, "netgit-linux-x86_64.spec", "exec"), ns)
+        self.assertEqual([e[0] for e in ns["a"].binaries], ["libwebkit2gtk-4.1.so.0", "libz.so.1"])
+
     def test_version_is_consistent_everywhere(self):
-        self.assertEqual(__version__, "5.2.3")
+        self.assertEqual(__version__, "5.2.4")
         self.assertEqual(build.SETUP.name, f"NetGit-Setup-v{__version__}.exe")
         for name in ("README.md", "RELEASE_NOTES.md", "installer.iss"):
             self.assertIn(__version__, (ROOT / name).read_text(encoding="utf-8"), name)

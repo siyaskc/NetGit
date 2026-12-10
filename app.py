@@ -181,6 +181,12 @@ def main() -> int:
             "  netgit --self-test  Run automated window/scan/export verification and exit"
         )
         return 0
+    if "--browser" not in args:
+        try:
+            from webui.app import ensure_linux_libstdcpp
+            ensure_linux_libstdcpp()
+        except Exception:
+            pass
     if "--self-test" in args:
         return self_test()
     from core import osinfo

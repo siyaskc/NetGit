@@ -1,3 +1,13 @@
+## NetGit 5.2.4
+
+**Fixes the Linux `CXXABI_1.3.15` / `libwebkit2gtk-4.1.so.0` startup crash (`GLib.GError`) on Kali Linux and newer distributions.**
+
+### What's new in 5.2.4
+
+- **Clean Linux Runtime Library Packaging (`build.py`):** Excludes stale build-runner `libstdc++.so.*` and `libgcc_s.so.*` libraries from the frozen `netgit-linux-x86_64` bundle so host WebKit2GTK / ICU resolves against the target system's C++ ABI.
+- **One-Shot Host `libstdc++.so.6` Preload Guard (`app.py`, `webui/app.py`):** When launching a frozen Linux executable without `libstdc++.so.6` preloaded, performs a guarded one-shot `LD_PRELOAD` re-exec using the host OS `libstdc++.so.6` (`_NETGIT_LIBSTDCPP_PRELOADED=1`) before initializing WebKit2GTK.
+- **Catch `GLib.GError`, `OSError` & `RuntimeError` (`webui/app.py`):** Expands Linux startup error handling around GUI creation and `webview.start()` so any typelib or shared-library failure falls back cleanly to the token-authenticated local browser UI instead of exiting with an unhandled traceback.
+
 ## NetGit 5.2.3
 
 **Out-of-the-box Linux launch without WebKit2GTK/Qt via automatic session-authenticated local browser fallback.**
@@ -104,7 +114,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v5.2.3.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.2.4.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

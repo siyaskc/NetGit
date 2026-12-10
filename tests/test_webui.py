@@ -407,7 +407,7 @@ class BridgeEndToEnd(unittest.TestCase):
 
         # 2. Fast header info seed (non-blocking, preserves lazy _snapshot=None)
         init = self.bridge.get_initial_state()
-        self.assertEqual(init["version"], "5.2.3")
+        self.assertEqual(init["version"], "5.2.4")
         self.assertTrue(init["snapshot"]["hostname"])
         self.assertTrue(init["endpoint_info"]["available"])
         self.assertIsNone(self.bridge._snapshot)
@@ -558,6 +558,74 @@ class LinuxWebViewEnvironment(unittest.TestCase):
             self.assertEqual(wapp.main(["--browser"]), 0)
             self.assertEqual(len(reasons), 2)
 
+    def test_linux_glib_gerror_oserror_and_runtime_error_fallback_cleanly(self):
+        import sys
+        import types
+        from unittest import mock
+        import webview
+        import webui.app as wapp
+
+        class FakeGError(Exception):
+            pass
+
+        fake_glib = types.SimpleNamespace(GError=FakeGError)
+        fake_repo = types.SimpleNamespace(GLib=fake_glib)
+        fake_gi = types.SimpleNamespace(repository=fake_repo)
+
+        failures = [
+            FakeGError("g-invoke-error-quark: Could not locate webkit_get_major_version: CXXABI_1.3.15 not found"),
+            OSError("libwebkit2gtk-4.1.so.0: cannot open shared object file"),
+            RuntimeError("WebView failed to load UI"),
+        ]
+
+        for err in failures:
+            fake_win = mock.MagicMock()
+            fake_bridge = mock.MagicMock()
+            called: list[str] = []
+            with self.subTest(exc=type(err).__name__):
+                with mock.patch.dict(sys.modules, {"gi": fake_gi, "gi.repository": fake_repo, "gi.repository.GLib": fake_glib}), \
+                     mock.patch.object(wapp.osinfo, "IS_LINUX", True), \
+                     mock.patch.object(wapp, "ensure_linux_libstdcpp", return_value=False), \
+                     mock.patch.object(wapp, "_configure_linux_env"), \
+                     mock.patch.object(wapp, "_linux_gui_available", return_value=True), \
+                     mock.patch.object(wapp, "create_shell", return_value=(fake_win, fake_bridge)), \
+                     mock.patch.object(webview, "start", side_effect=err), \
+                     mock.patch.object(wapp, "run_browser_fallback", side_effect=lambda **kw: called.append(kw.get("reason", "")) or 0), \
+                     mock.patch("core.instance.announce"):
+                    rc = wapp.main([])
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(len(called), 1)
+                    self.assertIn(str(err), called[0])
+                    fake_bridge.shutdown.assert_called()
+
+    def test_ensure_linux_libstdcpp_preloads_once_with_guard(self):
+        from unittest import mock
+        import webui.app as wapp
+
+        host_lib = "/usr/lib/x86_64-linux-gnu/libstdc++.so.6"
+        exec_calls: list[tuple[str, list[str]]] = []
+
+        with mock.patch.dict(os.environ, {}, clear=True), \
+             mock.patch.object(wapp.osinfo, "IS_LINUX", True), \
+             mock.patch.object(wapp.osinfo, "frozen", return_value=True), \
+             mock.patch("os.path.isfile", side_effect=lambda p: p == host_lib):
+            reexeced = wapp.ensure_linux_libstdcpp(execv_fn=lambda exe, argv: exec_calls.append((exe, list(argv))))
+            self.assertTrue(reexeced)
+            self.assertEqual(len(exec_calls), 1)
+            self.assertEqual(os.environ.get("_NETGIT_LIBSTDCPP_PRELOADED"), "1")
+            self.assertEqual(os.environ.get("LD_PRELOAD"), host_lib)
+
+            # Second pass must be a no-op because of _NETGIT_LIBSTDCPP_PRELOADED=1 guard.
+            second = wapp.ensure_linux_libstdcpp(execv_fn=lambda exe, argv: exec_calls.append((exe, list(argv))))
+            self.assertFalse(second)
+            self.assertEqual(len(exec_calls), 1)
+
+            # Also skip re-exec if LD_PRELOAD already includes libstdc++.so.6.
+            os.environ.pop("_NETGIT_LIBSTDCPP_PRELOADED", None)
+            third = wapp.ensure_linux_libstdcpp(execv_fn=lambda exe, argv: exec_calls.append((exe, list(argv))))
+            self.assertFalse(third)
+            self.assertEqual(len(exec_calls), 1)
+
     def test_local_browser_server_auth_rpc_and_headless_guidance(self):
         import io
         import json
@@ -597,7 +665,7 @@ class LinuxWebViewEnvironment(unittest.TestCase):
         )
         with urllib.request.urlopen(req) as resp:
             rpc_data = json.loads(resp.read().decode("utf-8"))
-            self.assertEqual(rpc_data["version"], "5.2.3")
+            self.assertEqual(rpc_data["version"], "5.2.4")
 
         # Disallowed/private RPC rejected cleanly (404)
         bad_req = urllib.request.Request(
