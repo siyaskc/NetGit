@@ -250,6 +250,9 @@ class NetGitBridge:
         self._external_event_cb = on_event
 
         self._window = None
+        self._browser_url = ""
+        self._browser_token = ""
+        self._browser_event_cb = None
         self._closing = threading.Event()
         self._lock = threading.RLock()
         self._event_queue: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
@@ -311,6 +314,34 @@ class NetGitBridge:
         self._window = window
         self._ensure_dispatcher()
 
+    def attach_browser(self, base_url: str, token: str, event_cb: Callable[[str, dict[str, Any]], None]) -> None:
+        self._browser_url = str(base_url or "")
+        self._browser_token = str(token or "")
+        self._browser_event_cb = event_cb
+
+    def export_dir(self) -> Path:
+        folder = osinfo.config_dir() / "exports"
+        folder.mkdir(parents=True, exist_ok=True)
+        if not osinfo.IS_WINDOWS:
+            try:
+                os.chmod(folder, 0o700)
+            except OSError:
+                pass
+        return folder
+
+    def save_uploaded_temp(self, filename: str, raw: bytes) -> dict[str, Any]:
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(str(filename or "upload.bin")).name).strip("._") or "upload.bin"
+        up_dir = osinfo.config_dir() / "uploads"
+        up_dir.mkdir(parents=True, exist_ok=True)
+        if not osinfo.IS_WINDOWS:
+            try:
+                os.chmod(up_dir, 0o700)
+            except OSError:
+                pass
+        target = up_dir / f"{int(time.time() * 1000)}_{safe_name}"
+        target.write_bytes(raw)
+        return {"ok": True, "path": str(target), "name": Path(str(filename or safe_name)).name}
+
     def _ensure_dispatcher(self) -> None:
         with self._lock:
             if self._dispatcher_started:
@@ -346,6 +377,11 @@ class NetGitBridge:
         if self._external_event_cb is not None:
             try:
                 self._external_event_cb(event_name, payload)
+            except Exception:
+                pass
+        if self._browser_event_cb is not None:
+            try:
+                self._browser_event_cb(event_name, payload)
             except Exception:
                 pass
         if self._window is not None or self._ep_window is not None:
@@ -1147,15 +1183,22 @@ class NetGitBridge:
         return {"ok": True, "csv": nmap.to_csv(self._nmap_hosts, anonymize=bool(anonymize))}
 
     def nmap_export_csv(self, anonymize: bool = True, path: str | None = None) -> dict[str, Any]:
+        from urllib.parse import quote
         from engine import nmap_tool as nmap
         if not self._nmap_hosts:
             return {"ok": False, "error": "Run an Nmap scan first."}
-        target_path = path or self._save_file_dialog("nmap-results.csv", "csv")
+        browser_fallback = self._window is None and bool(self._browser_url) and not path
+        target_path = path or (str(self.export_dir() / "nmap-results.csv") if browser_fallback else self._save_file_dialog("nmap-results.csv", "csv"))
         if not target_path:
             return {"ok": False, "cancelled": True}
         csv_text = nmap.to_csv(self._nmap_hosts, anonymize=bool(anonymize))
-        Path(target_path).write_text(csv_text, encoding="utf-8")
-        return {"ok": True, "path": str(target_path)}
+        out = Path(target_path)
+        out.write_text(csv_text, encoding="utf-8")
+        res: dict[str, Any] = {"ok": True, "path": str(out)}
+        if browser_fallback:
+            res["download_url"] = f"/_netgit/download?token={quote(self._browser_token)}&file={quote(out.name)}"
+            res["download_name"] = out.name
+        return res
 
     # ------------------------------------------------------------------
     # Wireshark / TShark
@@ -1293,14 +1336,21 @@ class NetGitBridge:
         return {"ok": True}
 
     def ws_save_pcap(self, path: str | None = None) -> dict[str, Any]:
+        from urllib.parse import quote
         src = self._ws_capture_path
         if not src or not src.is_file():
             return {"ok": False, "error": "No completed capture file available."}
-        dest = path or self._save_file_dialog(src.name, "pcap")
+        browser_fallback = self._window is None and bool(self._browser_url) and not path
+        dest = path or (str(self.export_dir() / src.name) if browser_fallback else self._save_file_dialog(src.name, "pcap"))
         if not dest:
             return {"ok": False, "cancelled": True}
-        shutil.copy2(src, dest)
-        return {"ok": True, "path": str(dest)}
+        out = Path(dest)
+        shutil.copy2(src, out)
+        res: dict[str, Any] = {"ok": True, "path": str(out)}
+        if browser_fallback:
+            res["download_url"] = f"/_netgit/download?token={quote(self._browser_token)}&file={quote(out.name)}"
+            res["download_name"] = out.name
+        return res
 
     def ws_open_wireshark(self) -> dict[str, Any]:
         from engine.external import open_unelevated
@@ -1510,17 +1560,24 @@ class NetGitBridge:
         }
 
     def save_export(self, fmt: str, anonymize: bool = True, path: str | None = None) -> dict[str, Any]:
+        from urllib.parse import quote
         ext = str(fmt or "txt").lower()
         if ext not in ("pdf", "html", "txt", "json"):
             return {"ok": False, "error": f"Unsupported format: {ext}"}
         if self._report is None:
             return {"ok": False, "error": "Run a Full 360° Scan before exporting."}
-        dest = path or self._save_file_dialog(default_filename(ext), ext)
+        fname = default_filename(ext)
+        browser_fallback = self._window is None and bool(self._browser_url) and not path
+        dest = path or (str(self.export_dir() / fname) if browser_fallback else self._save_file_dialog(fname, ext))
         if not dest:
             return {"ok": False, "cancelled": True}
         out = save_report(dest, self._report, self._analysis, anonymize=bool(anonymize))
         self._last_export_path = str(out)
-        return {"ok": True, "path": str(out), "format": ext}
+        res: dict[str, Any] = {"ok": True, "path": str(out), "format": ext}
+        if browser_fallback:
+            res["download_url"] = f"/_netgit/download?token={quote(self._browser_token)}&file={quote(out.name)}"
+            res["download_name"] = out.name
+        return res
 
     def open_last_export(self) -> dict[str, Any]:
         from engine.external import open_unelevated
@@ -1637,6 +1694,12 @@ class NetGitBridge:
         }
 
     def open_endpoint_window(self) -> dict[str, Any]:
+        if self._window is None and self._browser_url:
+            from urllib.parse import quote
+            from .browser_server import open_browser_url
+            url = f"{self._browser_url}/endpoint.html?token={quote(self._browser_token)}"
+            opened = open_browser_url(url)
+            return {"ok": True, "opened": opened, "browser": True, "url": url}
         if self._window is None:
             return {"ok": True, "opened": False, "headless": True}
         win = self._ep_window

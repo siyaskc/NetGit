@@ -407,7 +407,7 @@ class BridgeEndToEnd(unittest.TestCase):
 
         # 2. Fast header info seed (non-blocking, preserves lazy _snapshot=None)
         init = self.bridge.get_initial_state()
-        self.assertEqual(init["version"], "5.2.2")
+        self.assertEqual(init["version"], "5.2.3")
         self.assertTrue(init["snapshot"]["hostname"])
         self.assertTrue(init["endpoint_info"]["available"])
         self.assertIsNone(self.bridge._snapshot)
@@ -516,6 +516,107 @@ class LinuxWebViewEnvironment(unittest.TestCase):
                 self.assertNotIn("GDK_PIXBUF_MODULE_FILE", os.environ)
                 self.assertNotIn("GIO_MODULE_DIR", os.environ)
                 self.assertIsNone(wapp._select_icon())
+
+    def test_linux_webview_exception_triggers_browser_fallback_cleanly(self):
+        from unittest import mock
+        import webview
+        from webview.errors import WebViewException
+        import webui.app as wapp
+
+        fake_win = mock.MagicMock()
+        fake_bridge = mock.MagicMock()
+        called: list[str] = []
+
+        def fake_fallback(bridge=None, *, reason="", open_browser=True, stop_event=None):
+            called.append(reason)
+            return 0
+
+        with mock.patch.object(wapp.osinfo, "IS_LINUX", True), \
+             mock.patch.object(wapp, "_configure_linux_env"), \
+             mock.patch.object(wapp, "_linux_gui_available", return_value=True), \
+             mock.patch.object(wapp, "create_shell", return_value=(fake_win, fake_bridge)), \
+             mock.patch.object(webview, "start", side_effect=WebViewException("Namespace WebKit2 not available")), \
+             mock.patch.object(wapp, "run_browser_fallback", side_effect=fake_fallback), \
+             mock.patch("core.instance.announce"):
+            rc = wapp.main([])
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(called), 1)
+            self.assertIn("WebKit2", called[0])
+            fake_bridge.shutdown.assert_called()
+
+    def test_linux_missing_bindings_and_browser_flag_enter_fallback_directly(self):
+        from unittest import mock
+        import webui.app as wapp
+
+        reasons: list[str] = []
+        with mock.patch.object(wapp.osinfo, "IS_LINUX", True), \
+             mock.patch.object(wapp, "_configure_linux_env"), \
+             mock.patch.object(wapp, "_linux_gui_available", return_value=False), \
+             mock.patch.object(wapp, "run_browser_fallback", side_effect=lambda **kw: reasons.append(kw.get("reason", "")) or 0), \
+             mock.patch("core.instance.announce"):
+            self.assertEqual(wapp.main([]), 0)
+            self.assertEqual(wapp.main(["--browser"]), 0)
+            self.assertEqual(len(reasons), 2)
+
+    def test_local_browser_server_auth_rpc_and_headless_guidance(self):
+        import io
+        import json
+        import urllib.error
+        import urllib.request
+        from unittest import mock
+        import webui.app as wapp
+        from webui.browser_server import LocalBrowserServer
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        bridge = NetGitBridge(
+            runner=FakeRunner(),
+            store=c.ConfigStore(Path(folder.name) / "cfg.json", FakeProtector()),
+            automation=False,
+        )
+        server = LocalBrowserServer(bridge)
+        url = server.start()
+        self.addCleanup(server.stop)
+        self.assertIn("127.0.0.1:", url)
+
+        # Unauthenticated request rejected cleanly (403)
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(f"{server.base_url}/index.html")
+        self.assertEqual(ctx.exception.code, 403)
+
+        # Valid token loads UI HTML with injected bridge shim and executes real RPC
+        with urllib.request.urlopen(url) as resp:
+            html_body = resp.read().decode("utf-8")
+            self.assertIn("/_netgit/bridge.js", html_body)
+
+        req = urllib.request.Request(
+            f"{server.base_url}/_netgit/api/get_initial_state",
+            data=json.dumps({"args": []}).encode("utf-8"),
+            headers={"X-NetGit-Token": server.token, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req) as resp:
+            rpc_data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(rpc_data["version"], "5.2.3")
+
+        # Disallowed/private RPC rejected cleanly (404)
+        bad_req = urllib.request.Request(
+            f"{server.base_url}/_netgit/api/_emit",
+            data=b"{}",
+            headers={"X-NetGit-Token": server.token, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx2:
+            urllib.request.urlopen(bad_req)
+        self.assertEqual(ctx2.exception.code, 404)
+
+        # True headless SSH session prints helpful CLI hint instead of raising
+        buf = io.StringIO()
+        with mock.patch("webui.browser_server.has_graphical_session", return_value=False), \
+             mock.patch("sys.stderr", buf):
+            rc = wapp.run_browser_fallback(bridge=NetGitBridge(runner=FakeRunner(), automation=False, store=c.ConfigStore(Path(folder.name) / "cfg2.json", FakeProtector())), open_browser=False)
+            self.assertEqual(rc, 1)
+            self.assertIn("python cli.py", buf.getvalue())
 
 
 if __name__ == "__main__":
