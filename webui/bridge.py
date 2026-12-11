@@ -41,7 +41,7 @@ from core.profiles import BY_KEY, GROUPS, IT_DEFAULT, MODULES, PRESETS, ordered
 from core.runner import Runner
 from core.scanner import Scanner
 from core.snapshot import Snapshot
-from core.summary import metrics as summary_metrics
+from core.summary import domain_scores as _domain_scores, metrics as summary_metrics
 from core.topology import TopologyData, extract_topology, format_topology_text
 from core.updater import (
     Update,
@@ -100,42 +100,6 @@ def _serialize_result(result) -> dict[str, Any]:
         "fix_command": result.fix_command or "",
         "facts": dict(result.facts or {}),
     }
-
-
-def _domain_scores(report) -> dict[str, dict[str, Any]]:
-    """Compute real completion/health percentage for each of the 4 profile groups."""
-    out: dict[str, dict[str, Any]] = {}
-    if report is None:
-        for group in GROUPS:
-            out[group] = {"percent": 0, "passed": 0, "total": 0, "label": "–"}
-        return out
-
-    by_id = {r.check_id: r for r in report.results}
-    for group in GROUPS:
-        ids = {cid for m in MODULES if m.group == group for cid in m.check_ids}
-        stages = {m.stage for m in MODULES if m.group == group and m.stage}
-        relevant = [r for r in report.results if r.check_id in ids or any(
-            s in r.check_id or r.layer.lower().startswith(group.lower()[:4]) for s in stages
-        )]
-        # Deduplicate while preserving order
-        seen = set()
-        items = []
-        for cid, res in by_id.items():
-            if cid in ids and cid not in seen:
-                seen.add(cid)
-                items.append(res)
-        for res in relevant:
-            if res.check_id not in seen:
-                seen.add(res.check_id)
-                items.append(res)
-        measured = [r for r in items if r.status != Status.SKIP]
-        if not measured:
-            out[group] = {"percent": 0, "passed": 0, "total": len(items), "label": "–"}
-            continue
-        ok = sum(1 for r in measured if r.status in (Status.PASS, Status.INFO))
-        pct = round(100 * ok / len(measured))
-        out[group] = {"percent": pct, "passed": ok, "total": len(measured), "label": f"{pct}%"}
-    return out
 
 
 def _serialize_topology(data: TopologyData) -> dict[str, Any]:

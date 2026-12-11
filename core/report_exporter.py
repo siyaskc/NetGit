@@ -107,7 +107,10 @@ def _badge(status: str, text: str = "") -> str:
             f"{escape(text or LABELS.get(status, status))}</span>")
 
 
-def render_html(payload: dict) -> str:
+def render_html(payload: dict, include_remediation: bool = True) -> str:
+    if not include_remediation:
+        from .export import strip_remediation
+        payload = strip_remediation(payload)
     e = lambda value: escape(str(value), quote=True)
     counts = payload.get("counts", {})
     results = payload.get("results", [])
@@ -137,8 +140,8 @@ def render_html(payload: dict) -> str:
         label, tone = VERDICTS.get(analysis.get("verdict"), ("Unknown", "SKIP"))
         out.append(f'<h2>AI root-cause summary</h2><div class="card summary"><h3>NetGit AI Analysis '
                    f'{_badge(tone, label)}</h3><div>{e(analysis.get("summary", ""))}</div></div>')
-        steps = analysis.get("steps") or []
-        command = (analysis.get("primary") or {}).get("fix_command", "")
+        steps = analysis.get("steps") or [] if include_remediation else []
+        command = (analysis.get("primary") or {}).get("fix_command", "") if include_remediation else ""
         if steps:
             out.append('<h2>Recommended solutions</h2><div class="card"><ol>')
             out += [f"<li>{e(step)}</li>" for step in steps]
@@ -163,16 +166,21 @@ def render_html(payload: dict) -> str:
             body = []
             if item.get("details"):
                 body.append("<ul>" + "".join(f"<li>{e(d)}</li>" for d in _details(item)) + "</ul>")
-            if item.get("recommendation"):
+            if include_remediation and item.get("recommendation"):
                 body.append(f'<div class="advice"><b>Recommended solution:</b> {e(item["recommendation"])}</div>')
-            if item.get("fix_command"):
+            if include_remediation and item.get("fix_command"):
                 body.append(f'<div class="muted advice">Command (review before running)</div>'
                             f'<pre>{e(item["fix_command"])}</pre>')
             if body:
                 out.append(f'<div class="body">{"".join(body)}</div>')
             out.append("</details>")
         out.append("</section>")
-    out.append('<p class="muted">NetGit only reads and tests. Verify recommendations before acting on them.'
+    footer_note = (
+        "NetGit only reads and tests. Verify recommendations before acting on them."
+        if include_remediation else
+        "NetGit read-only diagnostic report. Inspection and reporting only."
+    )
+    out.append('<p class="muted">' + footer_note
                + (" Anonymization is best-effort: review before sharing." if payload.get("anonymized") else "")
                + f"</p></main><script>{_SCRIPT}</script></body></html>")
     return "".join(out)
@@ -202,7 +210,10 @@ def pdf_fonts() -> tuple[str, str, str]:
     return _fonts
 
 
-def render_pdf(payload: dict) -> bytes:
+def render_pdf(payload: dict, include_remediation: bool = True) -> bytes:
+    if not include_remediation:
+        from .export import strip_remediation
+        payload = strip_remediation(payload)
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -313,7 +324,7 @@ def render_pdf(payload: dict) -> bytes:
                             [p(analysis.get("summary", ""))]], [width],
                            [("BACKGROUND", (0, 0), (-1, -1), violet_soft_bg), ("INNERGRID", (0, 0), (-1, -1), 0, line),
                             ("BOX", (0, 0), (-1, -1), 0.9, violet_border)]))
-        steps = analysis.get("steps") or []
+        steps = analysis.get("steps") or [] if include_remediation else []
         if steps:
             story.append(p("Recommended Solutions", heading))
             story += [Paragraph(markup(step), style("step", leftIndent=14, bulletFontName=bold),
@@ -369,10 +380,10 @@ def render_pdf(payload: dict) -> bytes:
                       p(item["summary"])]
             story += [Paragraph(markup(d), style("detail", 8, color=hexa("#475569"), leftIndent=10))
                       for d in _details(item)]
-            if item.get("recommendation"):
+            if include_remediation and item.get("recommendation"):
                 story += [Spacer(1, 3), Paragraph(f'<font name="{bold}">Recommended solution:</font> '
                                                   f"{markup(item['recommendation'])}", body)]
-            if item.get("fix_command"):
+            if include_remediation and item.get("fix_command"):
                 story += [Spacer(1, 3), command_box(item["fix_command"])]
 
     footer = clean(f"NetGit report  |  {system.get('hostname', '')}  |  {payload.get('generated', '')}"
