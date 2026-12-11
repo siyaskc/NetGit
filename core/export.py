@@ -14,7 +14,37 @@ from .redact import ReportAnonymizer
 SCHEMA = "netgit.report/1"
 
 
-def build_payload(report, analysis=None, anonymize: bool = True) -> dict:
+def strip_remediation(payload: dict) -> dict:
+    """Return a strictly read-only copy of a report payload without commands or repair steps."""
+    cleaned = dict(payload)
+    analysis = cleaned.get("analysis")
+    if isinstance(analysis, dict):
+        a_copy = {k: v for k, v in analysis.items() if k != "steps"}
+        if a_copy.get("verdict") == "inconclusive":
+            a_copy["summary"] = (
+                "NetGit AI Analysis: Insufficient diagnostic telemetry was collected to evaluate "
+                "network health."
+            )
+        diag = a_copy.get("primary")
+        if isinstance(diag, dict):
+            a_copy["primary"] = {k: v for k, v in diag.items() if k not in ("steps", "fix_command")}
+        if isinstance(a_copy.get("secondary"), list):
+            a_copy["secondary"] = [
+                {k: v for k, v in d.items() if k not in ("steps", "fix_command")} if isinstance(d, dict) else d
+                for d in a_copy["secondary"]
+            ]
+        cleaned["analysis"] = a_copy
+    results = cleaned.get("results")
+    if isinstance(results, list):
+        cleaned["results"] = [
+            {k: v for k, v in item.items() if k not in ("recommendation", "fix_command")}
+            if isinstance(item, dict) else item
+            for item in results
+        ]
+    return cleaned
+
+
+def build_payload(report, analysis=None, anonymize: bool = True, include_remediation: bool = True) -> dict:
     """Anonymized unless the caller explicitly asks for the raw report."""
     payload = {
         "schema": SCHEMA, "app_version": __version__, "generated": report.started,
@@ -23,6 +53,8 @@ def build_payload(report, analysis=None, anonymize: bool = True) -> dict:
         "analysis": analysis.to_dict() if analysis else None,
         "results": [r.to_dict() for r in report.results],
     }
+    if not include_remediation:
+        payload = strip_remediation(payload)
     if anonymize:
         redactor = ReportAnonymizer(collect_secrets(report))
         for key in ("system", "analysis", "results"):
@@ -31,10 +63,12 @@ def build_payload(report, analysis=None, anonymize: bool = True) -> dict:
     return payload
 
 
-def render_text(payload: dict) -> str:
+def render_text(payload: dict, include_remediation: bool = True) -> str:
     def wrap(text, indent="  "):
         return textwrap.fill(text, 78, initial_indent=indent, subsequent_indent=indent)
 
+    if not include_remediation:
+        payload = strip_remediation(payload)
     system = payload["system"]
     lines = ["=" * 78, f"NetGit Diagnostic Report  (v{payload['app_version']})", "=" * 78,
              f"Generated : {payload['generated']}  ({payload['duration_s']} s)",
@@ -50,7 +84,7 @@ def render_text(payload: dict) -> str:
     analysis = payload.get("analysis")
     if analysis:
         lines += ["", "AI ROOT-CAUSE SUMMARY", "-" * 78, wrap(analysis["summary"])]
-        if analysis["steps"]:
+        if include_remediation and analysis.get("steps"):
             lines += ["", "RECOMMENDED SOLUTIONS (in priority order)"]
             lines += [wrap(f"{n}. {step}") for n, step in enumerate(analysis["steps"], 1)]
     layer = None
@@ -61,9 +95,9 @@ def render_text(payload: dict) -> str:
         lines.append(f"[{item['status']:4}] {item['title']}")
         lines.append(wrap(item["summary"], "       "))
         lines += [wrap(d, "         ") for d in item["details"]]
-        if item["recommendation"]:
+        if include_remediation and item.get("recommendation"):
             lines.append(wrap("Advice: " + item["recommendation"], "       "))
-        if item["fix_command"]:
+        if include_remediation and item.get("fix_command"):
             lines.append("       Command (review before running):")
             lines += [f"         {c}" for c in item["fix_command"].splitlines()]
     return "\n".join(lines) + "\n"
@@ -73,22 +107,22 @@ def default_filename(extension: str) -> str:
     return f"netgit-report-{datetime.now():%Y%m%d-%H%M%S}.{extension}"
 
 
-def save_report(path, report, analysis=None, anonymize: bool = True) -> Path:
+def save_report(path, report, analysis=None, anonymize: bool = True, include_remediation: bool = True) -> Path:
     """Format follows the file extension: .pdf, .html, .json, otherwise text."""
     path = Path(path)
-    payload = build_payload(report, analysis, anonymize)
+    payload = build_payload(report, analysis, anonymize, include_remediation=include_remediation)
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         from .report_exporter import render_pdf      # reportlab is only needed for PDF
-        _write(path, render_pdf(payload), anonymize)
+        _write(path, render_pdf(payload, include_remediation=include_remediation), anonymize)
         return path
     if suffix in (".html", ".htm"):
         from .report_exporter import render_html
-        content = render_html(payload)
+        content = render_html(payload, include_remediation=include_remediation)
     elif suffix == ".json":
         content = json.dumps(payload, indent=2, ensure_ascii=False)
     else:
-        content = render_text(payload)
+        content = render_text(payload, include_remediation=include_remediation)
     _write(path, content.encode("utf-8"), anonymize)
     return path
 

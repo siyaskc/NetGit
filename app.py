@@ -173,10 +173,14 @@ def _can_export(report, analysis) -> bool:
 
 def main() -> int:
     args = sys.argv[1:]
+    if "--cli" in args:
+        from core.cli_app import main as cli_main
+        return cli_main([a for a in args if a != "--cli"])
     if "-h" in args or "--help" in args:
         print(
-            "NetGit desktop diagnostics\n"
+            "NetGit desktop & CLI diagnostics\n"
             "  netgit              Launch desktop UI (automatic browser fallback on Linux if WebKit2/Qt unavailable)\n"
+            "  netgit --cli        Launch the Linux-ready read-only terminal CLI experience\n"
             "  netgit --browser    Launch NetGit UI directly in the default web browser\n"
             "  netgit --self-test  Run automated window/scan/export verification and exit"
         )

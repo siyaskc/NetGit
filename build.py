@@ -114,7 +114,7 @@ def pyinstaller_args(target: str = "windows", onedir: bool = False) -> list[str]
                      if windows else [])
     hidden_imports = [
         "webview", "bottle", "proxy_tools", "webui.app", "webui.paths", "webui.bridge",
-        "webui.browser_server", "core.endpoint_check",
+        "webui.browser_server", "core.endpoint_check", "core.cli_app", "core.cli_ui",
         *(["webview.platforms.winforms", "webview.platforms.edgechromium", "pythonnet", "clr_loader"]
           if windows else ["webview.platforms.gtk", "gi"]),
     ]

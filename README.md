@@ -226,14 +226,18 @@ python app.py
 If PowerShell blocks the activation script, run
 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` first.
 
-Command line:
+Command line (Linux-ready, strictly read-only inspection & reporting CLI):
 
-```powershell
-python cli.py                  # the 23 core checks
-python cli.py --save netgit-report-office.json      # anonymized by default
-python cli.py --save raw.json --no-anonymize          # real names and addresses (file readable by you only on Linux)
-python cli.py --smb-host fileserver01 --rdp-host 192.168.1.20
-python cli.py verify netgit.exe                        # check a download against the release checksums
+```bash
+python cli.py                                  # startup banner + interactive [1-9 / A-Q] menu
+./netgit-linux-x86_64 --cli                    # launch CLI from the Linux binary
+python cli.py scan --preset network            # diagnostic scan with highlighted severity tables
+python cli.py topology                         # host/device classification, routes & ARP map
+python cli.py watch --samples 10               # live latency, jitter, loss & throughput telemetry
+python cli.py endpoint                         # Endpoint Security suite or read-only posture summary
+python cli.py report --save report.json        # anonymized by default (--no-anonymize for raw)
+python cli.py compare a.json b.json            # diff two NetGit JSON reports
+python cli.py verify netgit-linux-x86_64       # verify SHA-256 against GitHub release checksums
 ```
 
 Every report export (PDF, HTML, TXT, JSON, the Nmap CSV, cloud-sync rows) masks IP addresses, MACs, host
