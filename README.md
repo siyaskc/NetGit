@@ -3,177 +3,268 @@
 </div>
 
 <div align="center">
-  <a href="https://github.com/siyaskc/NetGit/releases"><img src="https://img.shields.io/badge/Releases-latest-0F172A?style=for-the-badge&labelColor=0F172A&logo=github&logoColor=22D3EE" alt="Releases"/></a>
+  <a href="https://github.com/siyaskc/NetGit/releases"><img src="https://img.shields.io/badge/Release-v5.2.5-0F172A?style=for-the-badge&labelColor=0F172A&logo=github&logoColor=22D3EE" alt="Release v5.2.5"/></a>
   <a href="https://net-git.pages.dev"><img src="https://img.shields.io/badge/Website-net--git.pages.dev-0F172A?style=for-the-badge&labelColor=0F172A&logo=cloudflarepages&logoColor=22D3EE" alt="Website"/></a>
-  <img src="https://img.shields.io/badge/Stack-Python_·_pywebview_·_Nmap_·_TShark-0F172A?style=for-the-badge&labelColor=0F172A&logo=python&logoColor=22D3EE" alt="Tech stack"/>
-  <img src="https://img.shields.io/badge/License-Proprietary-0F172A?style=for-the-badge&labelColor=0F172A" alt="License"/>
+  <img src="https://img.shields.io/badge/Mode-Linux_CLI_%C2%B7_Read--Only-0F172A?style=for-the-badge&labelColor=0F172A&logo=linux&logoColor=22D3EE" alt="Linux CLI Read-Only"/>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-0F172A?style=for-the-badge&labelColor=0F172A&logo=python&logoColor=22D3EE" alt="Python 3.11+"/>
 </div>
 
-<img align="right" src="./assets/readme-hero.svg" width="300" alt="Minimal diagram of Layer 1 to 7 checks feeding a scan ring and a root cause card with a copy fix button"/>
-
-**Network Diagnostic & AI Troubleshooting Advisor** for IT support engineers, on Windows and Linux.
-NetGit is read-only: it never changes system settings. Fix commands are shown for you to review and copy.
-
-<br clear="all"/>
-
----
-
-<h2 align="center">Features</h2>
-
-- **Read-only by design:** it diagnoses, then hands you the fix command to review. It never changes a setting
-- **Offline AI engine:** ordered causal rules pick the root cause and hide the symptoms it already explains
-- **360° scan:** 23 core checks from Layer 1 to Layer 7, plus Nmap and Wireshark pages when you need them
-- **Verify before you run:** SHA-256 checks built into the app and the CLI
-
-<h2 align="center">Architecture</h2>
-
-One scan runs only the modules you tick, collects structured facts from the local machine, and lets a rules engine work from the lowest layer up.
-
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'primaryColor':'#0f172a','primaryTextColor':'#e5e7eb','primaryBorderColor':'#22d3ee','secondaryColor':'#0f172a','tertiaryColor':'#0b1220','lineColor':'#64748b','edgeLabelBackground':'#0b1220','clusterBkg':'#0b1220','clusterBorder':'#1f2937','fontFamily':'monospace'}}}%%
-flowchart TB
-    A["Layer 1-2<br/>link · Wi-Fi · ARP"] --> E
-    B["Layer 3-4<br/>DHCP · gateway · ports"] --> E
-    C["Layer 5-7<br/>DNS · TLS · proxy"] --> E
-    E["Offline AI root-cause engine<br/>ordered causal rules"] --> F["CLI fix command<br/>review and copy"]
-    E --> R["Reports<br/>anonymised export"]
-    classDef core fill:#0f172a,stroke:#22d3ee,stroke-width:2px,color:#e5e7eb;
-    classDef edge fill:#0b1220,stroke:#334155,stroke-width:1.5px,color:#cbd5e1;
-    class E core;
-    class A,B,C,F,R edge;
-```
-
----
-
 <br/>
 
-<h2 align="center">Setup & Usage</h2>
+<div align="center">
 
-## Install
+# NetGit CLI (`siyaskc/NetGit`)
 
-**Windows 10/11 (64-bit)**
+**Strictly Read-Only Linux Command-Line Diagnostics, Topology, Watch Telemetry & Endpoint Posture CLI**
 
-1. Download `NetGit-Setup-v5.2.5.exe` from [Releases](https://github.com/siyaskc/NetGit/releases/latest)
-   (or the portable `netgit.exe`).
-2. Run it, read the License Agreement and Privacy Policy, and choose **I accept the agreement**.
-3. Start NetGit from the Start Menu or Desktop shortcut and approve the Windows administrator (UAC) prompt.
+[Overview](#overview) • [Linux Installation](#linux-command-line-installation) • [Startup Banner](#startup-banner-01-digits--block-lettering) • [Interactive Menu & Subcommands](#interactive-19--aq-menu--subcommands) • [Highlighted Tables](#highlighted-tabular-output) • [Privacy & Scope](#privacy-anonymization--strict-read-only-scope) • [Tests & Desktop Info](#tests-build--desktop-details)
 
-Installing 5.2.5 over an earlier version upgrades it in place. Uninstall from Settings > Apps.
+</div>
 
-**Linux (x86-64, desktop; WebKit2GTK / GTK 3 or automatic local browser fallback)**
+---
+
+## Overview
+
+**NetGit CLI** (`v5.2.5`) is the terminal-first, strictly **read-only** command-line experience of **NetGit** (`siyaskc/NetGit`, `NetGit-CLI`), built for **Linux** terminals (Kali Linux, Ubuntu, Debian, and headless/SSH sessions) as well as Windows. Implemented across [`core/cli_app.py`](core/cli_app.py), [`core/cli_ui.py`](core/cli_ui.py), and [`cli.py`](cli.py), it runs network diagnostics, topology/device inspection, live latency/jitter/throughput sampling, endpoint security checks, report exports, report diffs, and `SHA-256` file verification directly in the terminal—without requiring a desktop GUI or browser.
+
+| Capability | What It Provides | Mode & Safety |
+| :--- | :--- | :--- |
+| **Startup Banner** | `0`/`1` binary digits + `NETGIT` block lettering with version, platform, privilege, privacy mode, host, OS & IP | Auto Unicode/ASCII fallback; `NO_COLOR`, `--no-color`, `--color` & `--width` |
+| **Interactive Menu** | `[1]`–`[9]` capabilities and `[A]`–`[Q]` quick presets/actions (`[1..11]` / `[A..E]` modules & layers) | Supports both interactive menus and direct CLI subcommands |
+| **Diagnostics & Scan** | Full, preset (`it`, `network`, `topology`, `security`, `all`), module, and L1–L7 layer scans + root-cause verdict | Read-only probes; LAN/port sweep requires explicit authorization |
+| **Topology & Device Info** | `classify_device` host role, network path diagram, ARP/neighbor table, routes & 5-hop trace | Anonymizable (`--no-anonymize` opt-out); flags duplicate MACs |
+| **Watch Telemetry** | Live/sampled latency (`min`/`avg`/`max` ms), jitter, packet loss %, drop count & passive RX/TX `Mbps` | Read-only `WatchMonitor` sampling (`/proc/net/dev` on Linux) |
+| **Endpoint Security** | Runs `EndpointJob` suite (66 Linux / 65 Windows checks), parses saved `EndpointReport_*.html`, or runs local posture checks | Strictly read-only inspection & proof excerpts; no fix commands |
+| **Reports & Verification** | `.txt`, `.json`, `.html`, `.pdf` exports, JSON report comparison (`compare`) & `SHA-256` verification (`verify`) | **Anonymized by default**; **zero fixing/remediation commands** |
+
+---
+
+## Linux Command-Line Installation
+
+### 1. Clone & Run from Source on Linux
+
+The CLI diagnostic, topology, telemetry, and verification engines use only the Python standard library (`Python 3.11+` recommended).
 
 ```bash
-chmod +x netgit-linux-x86_64
-./netgit-linux-x86_64             # opens native WebKit window, or auto-opens local browser UI
-sudo ./netgit-linux-x86_64        # root lets the ARP, firewall and capture checks see everything
+git clone https://github.com/siyaskc/NetGit.git
+cd NetGit
+python3 --version
+python3 cli.py
 ```
 
-`netgit-linux-x86_64` works out-of-the-box even on systems without `WebKit2GTK` or Qt (such as fresh Kali Linux): if desktop WebView bindings are missing, NetGit automatically starts its token-protected loopback UI and opens it in your default browser (or pass `--browser` / `NETGIT_BROWSER_UI=1` anytime). Optional native window packages on Debian/Ubuntu/Kali: `sudo apt install -y python3-gi gir1.2-webkit2-4.1`. Config is kept in `~/.config/NetGit` (mode 0700/0600).
+- Launch interactive CLI via `app.py` too:
+  ```bash
+  python3 app.py --cli
+  ```
+- Optional packages (only needed for `.pdf` CLI export via `reportlab` or the desktop WebView UI):
+  ```bash
+  python3 -m venv .venv
+  source .venv/bin/activate
+  pip install -r requirements.txt
+  ```
+- Elevated root privileges (`sudo python3 cli.py`) allow full OS-level inspection (the 66-check `EndpointCheck_Linux.py` suite, kernel journal IP conflict logs, and restricted ICMP/packet capture tools). Without root, NetGit degrades cleanly and falls back to its unprivileged read-only posture summary.
 
-**Verify before you run.** The executables are not code-signed, so Windows SmartScreen or antivirus software
-may warn about them. Check the download against the published SHA-256 first:
+### 2. Standalone Linux Binary & SHA-256 Verification
 
-- In NetGit: **Verify a download...** in the sidebar (or the **Verify Download** button on the update banner).
-- On the command line: `python cli.py verify <file>`
-- By hand: `Get-FileHash .\netgit.exe -Algorithm SHA256` (PowerShell) or `sha256sum netgit-linux-x86_64`, then compare
-  with `SHA256SUMS.txt` on the release page.
+Download `netgit-linux-x86_64` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/siyaskc/NetGit/releases/latest), verify integrity first, and launch in CLI mode:
 
-If it shows **VERIFIED**, SmartScreen's **More info > Run anyway** is safe to choose. If it shows **MISMATCH**,
-delete the file and download it again.
+```bash
+# Verify checksum with Linux sha256sum
+sha256sum netgit-linux-x86_64
+sha256sum -c SHA256SUMS.txt --ignore-missing
 
-## Updates
+# Or verify using NetGit CLI directly (compares against GitHub release checksums or --sha256)
+python3 cli.py verify ./netgit-linux-x86_64
 
-At startup NetGit asks GitHub whether a newer release exists and shows a banner with a link to it. It never
-downloads or installs anything. Clear **Check at startup** in the sidebar to turn this off.
+# Make executable and start the Linux-ready CLI
+chmod +x ./netgit-linux-x86_64
+./netgit-linux-x86_64 --cli
+```
 
-Verifying a download hashes the file on your PC and compares it with the checksums GitHub publishes for the
-release (the digest GitHub computed for each file, cross-checked against the checksum list in the release
-description; if the two disagree NetGit tells you not to trust the release). You can also paste a SHA-256 value
-to compare against, which needs no network at all.
+<details>
+<summary><strong>Windows &amp; Desktop WebView UI Launch Notes</strong></summary>
 
-## Features
+On Windows 10/11 (64-bit), download `NetGit-Setup-v5.2.5.exe` or `netgit.exe` from Releases, verify its `SHA-256` checksum, and run:
 
-| Page | What it does |
-|---|---|
-| Dashboard | Status counts, AI summary and top findings |
-| Full 360° Scan | Role-based profiles and modules, AI root-cause banner, collapsible result sections, Copy Fix Command, quick Export |
-| Watch Mode | Live ping, loss and jitter graphs with a drop/recovery log |
-| Compare PCs | Differences between a problem PC and a working one (JSON reports) |
-| Nmap Scanner | Host discovery, service versions, OS and vulnerability scripts; results table and CSV |
-| Wireshark / TShark | Timed capture with quick filters, plain-English findings, open or save the .pcap |
-| AI Assistant | Offline agent answering from your scan (default, nothing leaves the PC); optional cloud AI with your own key and automatic masking of IPs, MACs, host names, tokens and user paths |
-| API Connectors | AbuseIPDB/VirusTotal checks, Slack/Teams alerts, optional Supabase sync |
-| Export & Reports | Executive PDF and printable HTML reports, TXT and JSON, anonymized by default |
+```powershell
+Get-FileHash .\netgit.exe -Algorithm SHA256
+python cli.py verify .\netgit.exe
+python cli.py
+```
 
-<br/>
+To launch the desktop WebView interface (or automatic local browser fallback on Linux):
 
-<h2 align="center">Results / Specs</h2>
+```bash
+python3 app.py
+python3 app.py --browser
+python3 app.py --self-test
+```
 
-## Scan profiles
+</details>
 
-Tick modules on the Full 360° Scan page, or use a preset. Only ticked modules run.
+---
 
-| Module | Covers | IT Support (default) | Network Engineer | Security Audit |
-|---|---|:-:|:-:|:-:|
-| Physical, Adapter & Wi-Fi | adapter, speed/duplex, MAC randomization, Wi-Fi | ✓ | ✓ | |
-| IP, DHCP & Gateway | APIPA, DHCP/subnet, conflicts, gateway, internet, IPv6, outbound ports | ✓ | ✓ | |
-| DNS, Proxy & Hosts | DNS vs raw IP, proxy, hosts file, VPN | ✓ | ✓ | ✓ |
-| Windows Services & Time Sync | services, firewall profiles, uptime/reboot, NTP | ✓ | ✓ | |
-| Path-MTU & Hop Trace | MTU, 5-hop trace | | ✓ | |
-| VLAN & MAC Conflict Check | VLAN ID, ARP duplicates, MAC, IP conflicts | | ✓ | |
-| Live Latency & Jitter | 15 paced ping samples to gateway and internet | | ✓ | |
-| Built-in Port & LAN Sweep | ARP discovery and 12 common ports (asks for authorization) | | | ✓ |
-| SSL/TLS Certificate & DPI Inspection | certificate faults and SSL interception | | | ✓ |
-| HTTP/DNS Security & Firewall Audit | DNS tampering/hijacking, HTTP rewriting, web headers, firewall, ports | | | ✓ |
+## Startup Banner (`0`/`1` Digits & Block Lettering)
 
-**Select All** ticks everything. If the core connectivity tests were left out, NetGit reports
-"No issues in scope" and never calls the network healthy. Reports list the modules that ran.
+At startup (unless `--no-banner` is passed on a subcommand), [`render_banner`](core/cli_ui.py) renders a framed `76–80` column header sized for standard Linux terminals, pairing the ASCII binary encoding of `"NetGit"` (`01001110 01100101 01110100 01000111 01101001 01110100`) and `01`/`10` margins with `NETGIT` block letters:
 
-### Checks
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│      01001110 01100101 01110100 01000111 01101001 01110100  [v5.2.5]       │
+│          01  ███╗   ██╗███████╗████████╗ ██████╗ ██╗████████╗  10          │
+│          10  ████╗  ██║██╔════╝╚══██╔══╝██╔════╝ ██║╚══██╔══╝  01          │
+│          01  ██╔██╗ ██║█████╗     ██║   ██║  ███╗██║   ██║     10          │
+│          10  ██║╚██╗██║██╔══╝     ██║   ██║   ██║██║   ██║     01          │
+│          01  ██║ ╚████║███████╗   ██║   ╚██████╔╝██║   ██║     10          │
+│          10  ╚═╝  ╚═══╝╚══════╝   ╚═╝    ╚═════╝ ╚═╝   ╚═╝     01          │
+│      0101  Read-Only Network Diagnostics & Security Posture CLI  1010      │
+├────────────────────────────────────────────────────────────────────────────┤
+│ Ver: v5.2.5 | Platform: Linux | Priv: NOT ROOT | Mode: ANONYMIZED          │
+│ Host: <HOST-1>  |  OS: Kali GNU/Linux Rolling                              │
+│ Interface: eth0  |  Local IP: <IP-REDACTED>                                │
+└────────────────────────────────────────────────────────────────────────────┘
+```
 
-- **L1/L2:** adapter and cable, link speed/duplex, MAC randomization, ARP duplicate MACs, VLAN ID, Wi-Fi signal/band
-- **L3:** APIPA, DHCP/static and subnet, Event ID 4199 conflicts, gateway ping/jitter, raw internet reachability, MTU, 5-hop trace, IPv6
-- **L4/OS:** firewall profiles, critical services, outbound TCP 53/80/443/445/3389, uptime and pending reboot
-- **L7:** DNS per server vs raw IP, hosts file, NTP skew, registry proxy, VPN adapters
+<details>
+<summary><strong>Banner Modes, Color Controls &amp; ASCII Fallback</strong></summary>
 
-TCP 445 and 3389 need a target host. On domain-joined PCs, 445 defaults to the internal DNS server.
+- **Unicode / ASCII Adaptation:** Uses Unicode box/block characters (`┌─│█`) on UTF-8 terminals and automatically switches to plain ASCII (`+-|#`) with `0`/`1` digits when `supports_unicode(stream)` detects a non-UTF-8 encoding.
+- **Color Control:** Automatically enables Electric Violet / Cyan / Severity ANSI colors on interactive TTYs (`should_use_color`). Honors `NO_COLOR`, `FORCE_COLOR`, `TERM=dumb`, `--no-color`, and `--color`.
+- **Sizing & Visibility:** `--width N` overrides terminal width (`74`–`120` columns); `--no-banner` omits the banner on direct subcommands.
 
-### NetGit AI Engine
+</details>
 
-A local, offline expert system: ordered causal rules over structured scan results. It picks the root
-cause, hides symptoms that cause already explains, and lists prioritized steps. It does not use a cloud
-model, so no diagnostic data leaves the PC for analysis. Checks that could not be measured are never
-counted as healthy.
+---
 
-## Nmap Scanner
+## Interactive `[1..9]` / `[A..Q]` Menu & Subcommands
 
-Needs [Nmap](https://nmap.org/download.html) installed under Program Files (keep Npcap selected).
-NetGit does not bundle it. The vulnerability profile runs `-O --script "vuln and not dos"`; it is
-intrusive and asks for confirmation. Only scan networks you are authorized to test. Nmap has its own
-[license](https://nmap.org/npsl/) with terms that affect commercial products that drive it.
+Running `python3 cli.py` (or `python3 cli.py menu` / `-i`) opens the interactive menu with numbered capabilities and lettered quick actions:
 
-## Wireshark / TShark
+| Option | Category | Action |
+| :---: | :--- | :--- |
+| **`1`** | Capability | **Diagnostics & Preset Scan** — choose presets (`1..5` / `A..E`) or custom picker (`6`) |
+| **`2`** | Capability | **Module & Layer Selector** — toggle modules `1..11`, load presets `A..E`, run layer `L1..L5`, set targets `T` |
+| **`3`** | Capability | **Topology & Host/Device Info** — device classification, diagram, ARP/neighbors, routes & 5-hop trace |
+| **`4`** | Capability | **Watch Telemetry** — sample targets for latency, jitter, packet loss %, drops & RX/TX `Mbps` |
+| **`5`** | Capability | **Endpoint Security Posture** — run `EndpointCheck` suite (`1`), local posture (`2`), or HTML parser (`3`) |
+| **`6`** | Capability | **Generate & Export Report** — view report (`1`) or save `.txt` (`2`), `.json` (`3`), `.html` (`4`), `.pdf` (`5`) |
+| **`7`** | Capability | **Compare Two JSON Reports** — diff baseline vs target NetGit JSON reports |
+| **`8`** | Capability | **Verify File Checksum (SHA-256)** — verify against GitHub release checksums or a pasted digest |
+| **`9`** | Capability | **Extended Inspection Tools** — Nmap (`1`), Wireshark/TShark (`2`), Active External Peers (`3`), Release Check (`4`) |
+| **`A`–`E`** | Quick Scan | Run `IT Support` (`A`), `Network Engineer` (`B`), `Topology & Path` (`C`), `Security Audit` (`D`), or `Select All` (`E`) |
+| **`R`** | Action | Re-display the latest scan report tables from the current session |
+| **`T`** | Action | Toggle default anonymization (`ON` / `OFF`) across views and exports |
+| **`H`** | Action | Display the built-in CLI subcommand & option reference table |
+| **`Q` / `0`** | Action | Exit NetGit CLI cleanly |
 
-Needs [Wireshark](https://www.wireshark.org/download.html) with TShark and Npcap under Program Files.
-NetGit captures with `dumpcap` (10, 30 or 60 s, not promiscuous, up to 50 MB) and decodes with `tshark`.
-Filters: All Traffic, DNS Errors, DHCP Handshake, ARP/Broadcasts, TCP Retransmissions. Captures are kept
-in `%LOCALAPPDATA%\NetGit\captures` (last ten) and may contain sensitive data. Capture only where
-you are authorized.
+<details>
+<summary><strong>Direct CLI Subcommands &amp; Usage Examples</strong></summary>
 
-## API Connectors
+```bash
+# Diagnostic scans (by preset, module keys, or L1-L7 layers)
+python3 cli.py scan --preset it
+python3 cli.py scan --preset network
+python3 cli.py scan --preset all --authorize-sweep
+python3 cli.py scan --modules physical,ip,dns,tls --tls-target example.com:443
+python3 cli.py scan --layers L3,L7 --smb-host fileserver01 --rdp-host 192.168.1.20
+python3 cli.py modules
 
-Everything is off until you set it up. Keys and webhook URLs are saved in `%APPDATA%\NetGit\config.json`,
-encrypted with Windows DPAPI (current user). Requests use HTTPS and do not follow redirects.
+# Topology, watch telemetry & endpoint posture
+python3 cli.py topology --refresh
+python3 cli.py watch --targets 192.168.1.1,1.1.1.1,8.8.8.8 --samples 10 --interval 0.5
+python3 cli.py endpoint --posture
+python3 cli.py endpoint --suite --label "Kali-Workstation"
+python3 cli.py endpoint --report-html ./EndpointReport_host.html
 
-- **Threat intelligence:** *Check Active Connections* lists public IPs from established TCP connections and
-  the neighbor table, asks for confirmation, then queries [AbuseIPDB](https://www.abuseipdb.com/account/api)
-  and/or [VirusTotal](https://www.virustotal.com/gui/my-apikey) (20 addresses per run). VirusTotal's public
-  API allows 4 lookups a minute and [excludes commercial use](https://docs.virustotal.com/reference/public-vs-premium-api).
-- **Alerts:** a Slack incoming webhook, or a Teams *Workflows* webhook (Office 365 connectors are retired).
-  Can send automatically when a scan has failed checks.
-- **Supabase:** run the setup SQL below (also on the page) once, then save the project URL and the
-  publishable or legacy anon key. Secret and `service_role` keys are refused. The policy is insert-only;
-  anyone holding the public key can still add rows. Supabase plans to retire legacy anon keys in early 2027.
+# Report generation, comparison & verification
+python3 cli.py report --preset network --save netgit-report.json
+python3 cli.py report --save netgit-report.html
+python3 cli.py --save raw-report.json --no-anonymize
+python3 cli.py compare baseline.json current.json
+python3 cli.py verify ./netgit-linux-x86_64
+python3 cli.py verify ./netgit-linux-x86_64 --sha256 <64-hex-digest>
+
+# Extended read-only inspection tools & direct menu execution
+python3 cli.py peers
+python3 cli.py nmap
+python3 cli.py nmap --target 192.168.1.0/24 --profile discovery --authorize
+python3 cli.py wireshark --pcap ./capture.pcap --filter dns
+python3 cli.py update
+python3 cli.py --choice 3
+```
+
+</details>
+
+<details>
+<summary><strong>Diagnostic Modules (1–11) &amp; Presets Reference</strong></summary>
+
+| # | Key | Group | Label | Coverage |
+| :---: | :--- | :--- | :--- | :--- |
+| `1` | `physical` | IT Support | Physical, Adapter & Wi-Fi | `adapter`, `link_speed`, `mac_random`, `wifi` |
+| `2` | `ip` | IT Support | IP, DHCP & Gateway | `apipa`, `ip_config`, `ip_conflict`, `gateway`, `internet`, `ipv6`, `ports` |
+| `3` | `dns` | IT Support | DNS, Proxy & Hosts | `dns`, `hosts`, `proxy`, `vpn` |
+| `4` | `services` | IT Support | System Services & Time Sync (Linux) | `firewall`, `services`, `uptime`, `ntp` |
+| `5` | `path` | Networking | Path-MTU & Hop Trace | `mtu`, `tracert` |
+| `6` | `latency` | Networking | Live Latency & Jitter | `latency` stage |
+| `7` | `vlan` | Topology | VLAN & MAC Conflict Check | `mac_random`, `arp`, `vlan`, `ip_conflict` |
+| `8` | `topology` | Topology | Local Topology & Neighbor Map | `gateway`, `arp`, `tracert` + `topology` stage |
+| `9` | `sweep` | Security | Built-in Port & LAN Sweep | `sweep` stage (requires explicit authorization) |
+| `10` | `tls` | Security | SSL/TLS Certificate & DPI Inspection | `tls` stage |
+| `11` | `audit` | Security | HTTP/DNS Security & Firewall Audit | `firewall`, `ports` + `audit` stage |
+
+- **Presets:** `it` (`A`), `network` (`B`), `topology` (`C`), `security` (`D`), `all` (`E`).
+- **Layer aliases (`--layers`):** `LINK` / `L1` / `L2`, `IP` / `L3`, `OS` / `L4`, `APP` / `L7`, `SEC` / `SECURITY`.
+
+</details>
+
+---
+
+## Highlighted Tabular Output
+
+Every CLI view formats findings into wrapped, terminal-width-aware tables so urgent items stand out immediately:
+
+1. **Spotlight First:** `HIGH-PRIORITY & CRITICAL FINDINGS SPOTLIGHT` sorts `CRITICAL` and `HIGH` items to the top before the full layer matrix.
+2. **Dual Visual & Plain-Text Markers:**
+   - `CRITICAL` / `FAIL` / `MISMATCH` rows render with `>>> CRIT`, double borders (`║` or `!` in ASCII), and bold red ANSI highlighting.
+   - `HIGH` / `WARN` rows render with `>>  HIGH`, heavy borders (`┃` or `*` in ASCII), and bold yellow ANSI highlighting.
+   - `MEDIUM` rows use `>   MED`; healthy/informational rows remain visually calm (`OK`, `INFO`, `SKIP`).
+3. **Structured Views Across All Capabilities:**
+   - **Scan:** Overview panel, Headline Metrics & Domain Health Scores (`IT Support`, `Networking`, `Topology`, `Security`), Spotlight table, Observed Root-Cause Summary, Full Diagnostic Matrix, and Observed Evidence Details.
+   - **Topology:** Host/Device Classification panel, ASCII/Unicode Network Path Diagram, ARP & Neighbor Table (flagging duplicate MACs), and Routes & 5-Hop Path Summary.
+   - **Watch Telemetry:** Target Loss/Latency/Jitter table (`Loss%`, `Drops`, `Min`, `Avg`, `Max`, `Jit`) and Throughput & Watch Verdict panel (`Download Rate`, `Upload Rate`, `Peak Down Rate`, `Adapter Link Speed`).
+   - **Endpoint Security:** Device & Severity Breakdown (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`), High-Priority Findings table, All Evaluated Controls, Read-Only Evidence/PoC excerpts, and Controls Not Checked.
+
+---
+
+## Privacy, Anonymization & Strictly Read-Only Scope
+
+### Anonymized by Default (`--no-anonymize` Opt-Out)
+- All CLI reports, topology outputs, endpoint summaries, peer listings, and exports (`.txt`, `.json`, `.html`, `.pdf`) mask sensitive values by default using `ReportAnonymizer` and `collect_secrets` (private/public IPs except well-known public DNS such as `1.1.1.1`/`8.8.8.8`, MAC addresses, hostnames, usernames, domains, SSIDs, proxy/server names, tokens, emails, and user home paths).
+- Passing `--no-anonymize` (or toggling `[T]` in interactive mode) outputs raw local values. On Linux/POSIX systems, un-anonymized exported files are written with strict `0600` (owner-only) permissions.
+
+### Strictly Read-Only — Zero Fixing or Remediation Commands
+- **NetGit CLI never modifies system configuration and never prints fixing commands, remediation commands, or step-by-step repair instructions.**
+- [`strip_remediation`](core/export.py) and `include_remediation=False` remove `fix_command`, `recommendation`, `steps`, install commands, and remediation advice from terminal output and all CLI-saved `.txt`, `.json`, `.html`, and `.pdf` reports (including `EndpointCheck` `Fix` columns).
+- Active network sweeps (`sweep`, `nmap`) and packet captures (`wireshark`) are disabled by default and require explicit target authorization flags/prompts before running.
+
+---
+
+## Tests, Build & Desktop Details
+
+```bash
+python3 -m unittest -v
+python3 -m pytest -v
+```
+
+<details>
+<summary><strong>Repository Layout, Packaging, Connectors &amp; Licensing Details</strong></summary>
+
+- **Entry points:** [`cli.py`](cli.py) (CLI entry point), [`app.py`](app.py) (desktop UI + `--cli`, `--browser`, `--self-test`), [`build.py`](build.py) (PyInstaller packaging & `SHA256SUMS.txt` generation).
+- **CLI modules:** [`core/cli_app.py`](core/cli_app.py) (session, subcommands, interactive menus, posture checks), [`core/cli_ui.py`](core/cli_ui.py) (binary banner, ANSI theme, wrapped/highlighted tables).
+- **Diagnostics & Engines:** [`core/`](core/) (checks, topology, watch, endpoint runner, export, anonymization, comparison, SHA-256 updater, encrypted connectors) and [`engine/`](engine/) (root-cause analyzer, LAN/port sweep, TLS/DPI audit, HTTP/DNS integrity, Nmap & TShark wrappers).
+- **Tests:** [`tests/test_cli.py`](tests/test_cli.py) covers the `0`/`1` binary banner, ASCII fallback, `[1..9]`/`[A..Q]` menu selection, scan presets/modules/layers, topology, watch throughput, endpoint posture/HTML/suite, anonymized reports, report comparison, `SHA-256` verification, tabular `CRITICAL`/`HIGH` highlighting, and the strict absence of fixing commands.
+
+**Optional Supabase Connector Schema** (used only by desktop/API connectors when configured by the user):
 
 ```sql
 create table public.netgit_reports (
@@ -195,134 +286,6 @@ create policy "netgit insert only" on public.netgit_reports
   for insert to anon with check (true);
 ```
 
-## Built-in security engines
+**License & Notices:** Proprietary ([`LICENSE_AND_PRIVACY.txt`](LICENSE_AND_PRIVACY.txt)); desktop interface uses `pywebview` (BSD-3-Clause) and GTK 3 / WebKit2GTK (LGPL) — see [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt) and [`licenses/`](licenses/).
 
-These need no external tools.
-
-- `engine/builtin_scanner.py`: ARP discovery (Windows `SendARP`) and a threaded TCP sweep of ports
-  21, 22, 23, 25, 53, 80, 135, 139, 443, 445, 3389 and 8080. Private address ranges only (/22 or smaller);
-  blank target means this PC's subnet.
-- `engine/tls_audit.py`: expired, self-signed, mismatched and untrusted certificates, and signs of
-  firewall or antivirus SSL inspection.
-- `engine/http_dns_audit.py`: DNS answer tampering, NXDOMAIN hijacking, transparent DNS redirection,
-  plain-HTTP rewriting, and security headers of websites you name.
-
-They are indicators for an engineer to follow up, not a penetration test or compliance audit.
-
-## Run from source
-
-Needs 64-bit Python 3.11 or newer on Windows 10/11 or Linux (with `python3-tk`). On Windows open PowerShell
-**as Administrator** in the project folder; on Linux use `sudo` for the privileged checks.
-
-```powershell
-git clone https://github.com/siyaskc/NetGit.git
-cd NetGit
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python app.py
-```
-
-If PowerShell blocks the activation script, run
-`Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` first.
-
-Command line (Linux-ready, strictly read-only inspection & reporting CLI):
-
-```bash
-python cli.py                                  # startup banner + interactive [1-9 / A-Q] menu
-./netgit-linux-x86_64 --cli                    # launch CLI from the Linux binary
-python cli.py scan --preset network            # diagnostic scan with highlighted severity tables
-python cli.py topology                         # host/device classification, routes & ARP map
-python cli.py watch --samples 10               # live latency, jitter, loss & throughput telemetry
-python cli.py endpoint                         # Endpoint Security suite or read-only posture summary
-python cli.py report --save report.json        # anonymized by default (--no-anonymize for raw)
-python cli.py compare a.json b.json            # diff two NetGit JSON reports
-python cli.py verify netgit-linux-x86_64       # verify SHA-256 against GitHub release checksums
-```
-
-Every report export (PDF, HTML, TXT, JSON, the Nmap CSV, cloud-sync rows) masks IP addresses, MACs, host
-names, e-mail addresses, tokens and user names in paths unless you switch **Anonymize** off.
-
-## Build the executable and installer
-
-### On GitHub (nothing to install)
-
-1. Open the repository's **Actions** tab and select **Release**.
-2. Click **Run workflow**. Leave *Also publish a GitHub Release* **unticked** for a dry run, or tick it to publish.
-3. A dry run keeps everything as run **Artifacts** (ZIP files that expire): `windows-installer`,
-   `windows-portable`, `linux-binary` and `release-files`, which holds all three programs plus `SHA256SUMS.txt`.
-
-The workflow runs the tests on both systems, builds `netgit.exe`, `NetGit-Setup-v<version>.exe` and
-`netgit-linux-x86_64`, installs the setup silently, checks the shortcuts, runs each packaged app's self-test,
-writes `SHA256SUMS.txt` for all three files and re-checks it with `sha256sum`. Only the last job, which runs
-only when publishing is ticked, has write permission, and only to Releases.
-
-### On your PC
-
-Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3 or newer, then:
-
-```powershell
-pip install -r requirements.txt
-python build.py              # dist\netgit.exe
-python build.py --installer  # also Output\NetGit-Setup-v5.2.5.exe
-python build.py --icon-only  # assets\netgit.ico
-```
-
-On Linux (x86-64) `python build.py --linux` builds `dist/netgit-linux-x86_64`.
-
-```powershell
-```
-
-Inno Setup's authors ask commercial users to buy a license; see their site before selling NetGit.
-
-### Releasing a new version
-
-Change `__version__` in `core/__init__.py`, the `AppVersion` default in `installer.iss` and the notes in
-`RELEASE_NOTES.md`, then run the Release workflow with publishing ticked. It creates the release tag
-`v<version>`, which is what the in-app update checker compares against, and refuses to overwrite an
-existing one. Never change the installer's `AppId`.
-
-## Tests
-
-```powershell
-python -m unittest              # engine and packaging checks
-python -m pytest -v             # full unit and pywebview UI/bridge tests
-python -m tests.windows_smoke   # real scan; Windows only
-```
-
-Both GitHub workflows (**CI** and **Release**) run only when started by hand.
-
-## Security notes
-
-NetGit is read-only and offline-first. Scanner targets are validated (private ranges only for the built-in
-sweep, no option-like arguments for Nmap, `shell=False` everywhere), concurrency and run time are bounded,
-redirects from audited sites are only followed to public https addresses, and saved settings use strict
-types so a hand-edited file cannot switch a consent flag on. Packet captures are raw by nature: they are
-stored in a private per-user folder, never uploaded, and deleted when cancelled or failed.
-
-## Layout
-
-```
-app.py          desktop application
-build.py        icon generator, PyInstaller and installer build
-installer.iss   Inno Setup wizard
-core/profiles.py          scan modules and presets
-core/report_exporter.py   PDF and HTML executive reports
-core/updater.py           new-release check and SHA-256 verification of downloads
-core/connectors.py        encrypted settings and external integrations
-engine/scan_plan.py       turns ticked modules into a scan
-engine/nmap_tool.py       Nmap detection, execution and parsing
-engine/wireshark_tool.py  packet capture and plain-English analysis
-core/           diagnostics, watch mode, export, anonymizer, report comparison
-engine/         NetGit AI root-cause reasoning
-webui/          pywebview bridge, offline Charcoal/Violet HTML5/CSS3/Vanilla JS UI
-tests/          simulated-network scenarios, pywebview UI tests, Windows smoke tests
-```
-
-## License
-
-Proprietary. See [LICENSE_AND_PRIVACY.txt](LICENSE_AND_PRIVACY.txt).
-
-## Licensing of the interface
-
-The desktop interface uses **pywebview** (BSD-3-Clause) with bundled local HTML5, CSS3, and Vanilla JS assets, using Microsoft Edge WebView2 on Windows and GTK 3 / WebKit2GTK (LGPL) on Linux. See `THIRD_PARTY_NOTICES.txt` and the `licenses/` folder. NetGit uses zero paid Qt commercial licenses.
+</details>
