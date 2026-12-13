@@ -1,81 +1,90 @@
-# NetGit (`v5.2.5`)
+<div align="center">
 
-**Cross-Platform Network Diagnostics, Topology Discovery, Live Telemetry & Endpoint Security Posture Tool**
+# NetGit
 
-NetGit is a standalone, **read-only** security and network diagnostic application for **Windows** and **Linux**. Built for IT support teams, network engineers, and security practitioners, NetGit gathers structured host and network telemetry without modifying system configuration, flags root causes with actionable guidance, and automatically anonymizes sensitive identifiers before exporting reports.
+**Cross-platform network diagnostics, topology mapping, real-time telemetry, and endpoint security auditing.**
 
-Official releases, checksums, and portal links are available on [**GitHub Releases**](https://github.com/siyaskc/NetGit/releases) and [**net-git.pages.dev**](https://net-git.pages.dev).
+[![Release](https://img.shields.io/badge/Release-v5.2.5-0D1117?style=flat-square&labelColor=161B22&color=0D1117)](https://github.com/siyaskc/NetGit/releases)
+[![Platforms](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0D1117?style=flat-square&labelColor=161B22&color=0D1117)](https://github.com/siyaskc/NetGit/releases)
+[![Posture](https://img.shields.io/badge/Diagnostics-Read--Only-0D1117?style=flat-square&labelColor=161B22&color=0D1117)](#security--verification)
+[![Portal](https://img.shields.io/badge/Portal-net--git.pages.dev-0D1117?style=flat-square&labelColor=161B22&color=0D1117)](https://net-git.pages.dev)
 
----
+[Download Latest Release](https://github.com/siyaskc/NetGit/releases) · [Official Portal](https://net-git.pages.dev)
 
-## Key Capabilities & Benefits
-
-- **Full 360° Network Diagnostics:** Run targeted presets (**IT Support**, **Network Engineer**, **Topology & Path**, **Security Audit**, or custom module picks) across physical links, Wi-Fi, IP/DHCP/gateway reachability, DNS and proxy settings, path MTU and hop traces, firewall profiles and OS services, TLS certificate inspection, HTTP/DNS integrity, and authorized LAN sweeps.
-- **Topology & Device Discovery:** Classifies detected host and neighbor roles (workstation, laptop, server, router/gateway, switch, firewall) and inspects route hops, gateway MACs, VLANs, DNS servers, and ARP/neighbor tables.
-- **Continuous Network Telemetry:** Tracks live latency, jitter, packet loss, and interface throughput alongside drop and recovery event history to surface intermittent faults quickly.
-- **Endpoint Security Posture Auditing:** Executes read-only Windows (`65` checks) and Linux (`66` checks) system hardening audits covering account policies, firewall rules, services, encryption, persistence mechanisms, and exposure risks, categorizing findings by severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`) with supporting evidence.
-- **Executive Reporting with Default Redaction:** Generates executive **PDF**, **HTML**, **TXT**, and **JSON** reports combining clear summaries with structured technical evidence. Hostnames, usernames, IP addresses, MACs, SSIDs, e-mails, and tokens are masked automatically by default unless explicitly opted out.
-- **Baseline Comparison & External Security Tools:** Compares reports between healthy and affected hosts, integrates cleanly with separately installed **Nmap** and **Wireshark / TShark** (requiring explicit operator authorization before active scans or captures), verifies release checksums with built-in SHA-256 verification, and offers optional opt-in threat intelligence / alert connectors.
+</div>
 
 ---
 
-## Download & Installation
+## Overview
 
-Verify every downloaded executable against the release `SHA256SUMS.txt` published on [**GitHub Releases**](https://github.com/siyaskc/NetGit/releases) before running it.
-
-### Windows (10 / 11, 64-bit)
-
-1. Download **`NetGit-Setup-v5.2.5.exe`** (installer) or **`netgit.exe`** (portable executable) along with **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/siyaskc/NetGit/releases) or [net-git.pages.dev](https://net-git.pages.dev).
-2. *(Optional)* Verify the SHA-256 hash in PowerShell and compare it against `SHA256SUMS.txt`:
-
-   ```powershell
-   Get-FileHash .\NetGit-Setup-v5.2.5.exe -Algorithm SHA256
-   ```
-
-   *(NetGit also includes a built-in SHA-256 checksum verifier for release files.)*
-3. Run the installer or portable executable, accept the License Agreement and Privacy Policy, and approve the Windows Administrator (UAC) prompt so interface, firewall, ARP, and endpoint checks have full read visibility. Installing **5.2.5** over an earlier version upgrades it in place.
-
-> **Windows SmartScreen Note:** Release binaries are not code-signed. Once your download's SHA-256 hash matches `SHA256SUMS.txt`, choosing **More info → Run anyway** is safe.
+**NetGit** (`v5.2.5`) is a cross-platform network diagnostics, topology mapping, real-time telemetry, and endpoint security auditing application for **Windows** and **Linux**. Designed for security analysts, network engineers, and IT operations teams, it performs **read-only** host and network assessments without altering system configuration and masks sensitive identifiers by default prior to report export.
 
 ---
+
+## Core Capabilities & Operational Value
+
+| Capability | Operational Scope | Value for Engineers & Analysts |
+| :--- | :--- | :--- |
+| **Full 360° Network Diagnostics** | Role-based audit profiles across physical links, Wi-Fi, DHCP/gateway reachability, DNS integrity, path MTU, firewall profiles, TLS inspection, and authorized LAN sweeps. | Pinpoints underlying root causes quickly with read-only validation and zero unintended configuration changes. |
+| **Device & Topology Visibility** | Host role classification (workstation, laptop, server, router/gateway, switch, firewall), route hops, gateway MACs, VLANs, and neighbor tables. | Delivers immediate situational awareness of local segments, upstream paths, and neighboring endpoints. |
+| **Live Watch Telemetry** | Real-time tracking of latency, jitter, packet loss, and interface throughput alongside drop and recovery timelines. | Isolates intermittent connectivity degradation, micro-outages, and bandwidth bottlenecks over time. |
+| **Endpoint Security Posture Auditing** | Comprehensive Windows (`65` checks) and Linux (`66` checks) hardening assessments across accounts, services, firewalls, encryption, and persistence vectors. | Surfaces prioritized risk exposure (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`) backed by verifiable evidence. |
+| **Executive Audit Reporting** | Exportable **PDF**, **HTML**, **TXT**, and **JSON** deliverables combining management summaries with structured technical evidence. | Produces audit-ready documentation with automatic redaction of hostnames, usernames, IPs, MACs, SSIDs, e-mails, and secrets. |
+
+Additional capabilities include baseline snapshot comparison between healthy and affected hosts, optional operator-authorized integration with locally installed **Nmap** and **Wireshark / TShark**, built-in **SHA-256** release verification, and opt-in threat intelligence / alerting connectors.
+
+---
+
+## Installation
+
+Always verify release artifacts against **`SHA256SUMS.txt`** from [**GitHub Releases**](https://github.com/siyaskc/NetGit/releases) or [**net-git.pages.dev**](https://net-git.pages.dev) prior to execution.
+
+### Windows (10 / 11, x64)
+
+Download **`NetGit-Setup-v5.2.5.exe`** (installer) or **`netgit.exe`** (portable) along with **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/siyaskc/NetGit/releases), then verify and launch in PowerShell:
+
+```powershell
+# Verify checksum against SHA256SUMS.txt
+Get-FileHash .\NetGit-Setup-v5.2.5.exe -Algorithm SHA256
+Get-FileHash .\netgit.exe -Algorithm SHA256
+
+# Run installer (upgrades earlier versions in place; approve UAC for full visibility)
+.\NetGit-Setup-v5.2.5.exe
+```
+
+*Release binaries are unsigned; once the computed SHA-256 digest matches `SHA256SUMS.txt`, choosing **More info → Run anyway** on Windows SmartScreen is safe.*
 
 ### Linux (Ubuntu / Debian / Kali, x86-64)
 
-1. Download **`netgit-linux-x86_64`** and **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/siyaskc/NetGit/releases) or [net-git.pages.dev](https://net-git.pages.dev).
-2. Verify checksum integrity:
+Download **`netgit-linux-x86_64`** and **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/siyaskc/NetGit/releases), verify integrity, and execute:
 
-   ```bash
-   sha256sum --ignore-missing -c SHA256SUMS.txt
-   ```
+```bash
+# Verify checksum integrity
+sha256sum --ignore-missing -c SHA256SUMS.txt
 
-3. Grant execute permissions and launch NetGit:
+# Grant execute permission and launch
+chmod +x netgit-linux-x86_64
+./netgit-linux-x86_64
 
-   ```bash
-   chmod +x netgit-linux-x86_64
-   ./netgit-linux-x86_64
-   ```
+# Run elevated for full ARP, firewall, capture, and endpoint posture visibility
+sudo ./netgit-linux-x86_64
+```
 
-   For full access to ARP tables, firewall status, packet capture, and privileged endpoint checks, run with elevated permissions:
+*On minimal Linux distributions without GTK/WebKit2 packages installed, NetGit launches automatically via a token-authenticated local loopback browser session (or pass `--browser`). Optional native runtime dependencies on Debian, Ubuntu, or Kali:*
 
-   ```bash
-   sudo ./netgit-linux-x86_64
-   ```
-
-> **Runtime Note:** On systems without GTK/WebKit2 packages installed (such as minimal Kali Linux environments), NetGit opens automatically in your default browser over a token-authenticated loopback session (or pass `./netgit-linux-x86_64 --browser`). To run in a native desktop container on Debian, Ubuntu, or Kali, install:
->
-> ```bash
-> sudo apt install -y python3-gi gir1.2-webkit2-4.1
-> ```
+```bash
+sudo apt install -y python3-gi gir1.2-webkit2-4.1
+```
 
 ---
 
-## Security & Privacy Practices
+## Security & Verification
 
-- **Read-Only Execution:** NetGit does not alter firewall rules, adapter configurations, or OS settings automatically; active LAN sweeps, Nmap probes, and packet captures require explicit authorization prompts.
-- **No Unsolicited Telemetry:** All diagnostics execute locally. Update checks query GitHub Releases only for version metadata (and never auto-download or install binaries), and third-party API integrations stay disabled unless explicitly configured by you.
+- **Read-Only Posture:** Diagnostics never modify OS, firewall, or adapter configurations; active network sweeps, packet captures, and third-party lookups require explicit operator authorization.
+- **Privacy & Redaction:** Sensitive infrastructure and user identifiers are masked automatically in exported deliverables unless explicitly disabled. Built-in release verification validates downloaded files locally against published SHA-256 digests.
 
 <details>
-<summary>Optional Supabase setup SQL (for opt-in remote report sync)</summary>
+<summary>Optional Remote Sync Schema (Supabase)</summary>
 
 ```sql
 create table public.netgit_reports (
@@ -103,4 +112,4 @@ create policy "netgit insert only" on public.netgit_reports
 
 ## Licensing
 
-Proprietary software. See [LICENSE_AND_PRIVACY.txt](LICENSE_AND_PRIVACY.txt) and [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) for license terms, privacy policy, and open-source notices.
+Proprietary software. See [LICENSE_AND_PRIVACY.txt](LICENSE_AND_PRIVACY.txt) and [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
