@@ -1,21 +1,20 @@
 ## NetGit 5.2.5
 
-**Fixes unstyled raw HTML in Linux browser fallback mode by authenticating local static UI assets (`styles.css`, `app.js`, `/_netgit/bridge.js`) via session cookies and tokenized URLs.**
+**Fixes unstyled pages in Linux local-browser fallback mode so local stylesheets, scripts, and diagnostic bridge calls load reliably over authenticated loopback sessions.**
 
 ### What's new in 5.2.5
 
-- **Browser Fallback Cookie & Static Asset Serving (`webui/browser_server.py`):** Sets `HttpOnly; SameSite=Strict; Path=/` session cookies (`netgit_token=...`) on valid HTML page loads (`/`, `/index.html`, `/endpoint.html`), authenticates static assets (`.css`, `.js`, `.svg`, `.png`, `.ico`, `.woff2`) and `/_netgit/bridge.js` via `?token=`, `X-NetGit-Token`, or session cookie, and rewrites relative HTML asset references cleanly with `?token=` while keeping RPC/event/upload/download endpoints strictly loopback- and token-protected.
-- **Canonical Asset Path Resolution (`webui/paths.py`):** Resolves `webui/assets` cleanly across both dev checkouts and frozen `sys._MEIPASS` Linux/Windows bundles so `styles.css`, `app.js`, and `endpoint.html` never 404.
+- **Loopback Browser Asset & Session Handling:** Issues strict same-site loopback session cookies on HTML entry pages, accepts matching token/cookie authentication for bundled local UI assets and events, and preserves strict localhost host verification across all endpoints.
+- **Frozen Bundle Asset Resolution:** Resolves bundled HTML, stylesheet, script, and endpoint audit assets consistently across packaged Linux and Windows executables.
 
 ## NetGit 5.2.4
 
-**Fixes the Linux `CXXABI_1.3.15` / `libwebkit2gtk-4.1.so.0` startup crash (`GLib.GError`) on Kali Linux and newer distributions.**
+**Fixes the Linux C++ ABI / `libwebkit2gtk-4.1.so.0` startup failure (`GLib.GError`) on Kali Linux and newer distributions.**
 
 ### What's new in 5.2.4
 
-- **Clean Linux Runtime Library Packaging (`build.py`):** Excludes stale build-runner `libstdc++.so.*` and `libgcc_s.so.*` libraries from the frozen `netgit-linux-x86_64` bundle so host WebKit2GTK / ICU resolves against the target system's C++ ABI.
-- **One-Shot Host `libstdc++.so.6` Preload Guard (`app.py`, `webui/app.py`):** When launching a frozen Linux executable without `libstdc++.so.6` preloaded, performs a guarded one-shot `LD_PRELOAD` re-exec using the host OS `libstdc++.so.6` (`_NETGIT_LIBSTDCPP_PRELOADED=1`) before initializing WebKit2GTK.
-- **Catch `GLib.GError`, `OSError` & `RuntimeError` (`webui/app.py`):** Expands Linux startup error handling around GUI creation and `webview.start()` so any typelib or shared-library failure falls back cleanly to the token-authenticated local browser UI instead of exiting with an unhandled traceback.
+- **Clean Linux Runtime Packaging:** Excludes incompatible build-runner C++ runtime libraries from frozen Linux binaries so target systems resolve WebKit2GTK against their native system runtime.
+- **Host Runtime Preload & Clean Fallback:** Guards frozen Linux launches with a one-shot system `libstdc++.so.6` preload and catches `GLib.GError`, `OSError`, and `RuntimeError` during GUI startup so Linux sessions fall back cleanly to the local browser session without tracebacks.
 
 ## NetGit 5.2.3
 
@@ -23,8 +22,8 @@
 
 ### What's new in 5.2.3
 
-- **Automatic Linux Browser Fallback (`webui/app.py`, `webui/browser_server.py`):** When GTK/`WebKit2` or `Qt` Python bindings are unavailable (such as fresh Kali Linux or minimal distributions) or `webview.start()` raises `WebViewException`, NetGit now catches it cleanly without raw tracebacks, starts a token-protected loopback server on `127.0.0.1`, and opens the complete UI (including Endpoint Security window, Topology, Watch Board, Nmap/TShark, AI Assistant, and file upload/download) in the user's default browser.
-- **Explicit Browser Flag & Headless Guidance:** Supports `--browser` / `NETGIT_BROWSER_UI=1` to launch directly in browser mode, and prints clean terminal guidance (`python cli.py` or optional `sudo apt install -y python3-gi gir1.2-webkit2-4.1`) when no display server or browser is available over SSH.
+- **Automatic Linux Browser Fallback:** When GTK/WebKit2 or Qt bindings are absent or desktop WebView startup fails, NetGit starts an authenticated loopback server on `127.0.0.1` and opens the local session in the default browser.
+- **Explicit Browser Mode & Headless Guidance:** Supports `--browser` for direct loopback browser mode and prints clean command-line guidance when no graphical display is available over SSH.
 
 ## NetGit 5.2.2
 

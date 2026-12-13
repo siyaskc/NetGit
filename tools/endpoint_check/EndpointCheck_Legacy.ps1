@@ -12,7 +12,7 @@
 # ===== SETTINGS YOU CAN EDIT (optional) =====================================
 $ApprovedShares = @()    # shares the client approved, e.g. 'Data'
 $ClientName     = ''     # optional. Empty = the report shows only the PC's IP address as Client
-$PreparedBy     = 'InfoSecInfra LLP'
+$PreparedBy     = 'NetGit Endpoint Security'
 # =============================================================================
 
 $ErrorActionPreference = 'SilentlyContinue'

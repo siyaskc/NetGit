@@ -113,14 +113,14 @@ class PlatformRules(unittest.TestCase):
 
 
 class Redaction(unittest.TestCase):
-    SAMPLE = ("Host KALI-LAB 192.168.1.5 gw 192.168.1.1 dns 8.8.8.8 mac 3C:52:82:11:22:33 "
-              "key=AIzaSyA1234567890abcdefghijklmnopqrstu path C:\\Users\\siyas\\AppData /home/siyas/.config "
+    SAMPLE = ("Host LAB-NODE 192.168.1.5 gw 192.168.1.1 dns 8.8.8.8 mac 3C:52:82:11:22:33 "
+              "key=AIzaSyA1234567890abcdefghijklmnopqrstu path C:\\Users\\jdoe\\AppData /home/jdoe/.config "
               "mail me@corp.example.in srv fileserver.corp.local 2001:db8::1 Authorization: Bearer abcdefgh12345678 "
               "https://u:p@host.example.net/ password=hunter2 sk-abcdefghijklmnopqrstuvwx")
 
     def test_everything_sensitive_is_masked(self):
-        out = Redactor({"KALI-LAB": "HOST", "siyas": "USER"}).text(self.SAMPLE)
-        for leak in ("KALI-LAB", "192.168.1.5", "192.168.1.1", "8.8.8.8", "3C:52", "AIzaSy", "siyas",
+        out = Redactor({"LAB-NODE": "HOST", "jdoe": "USER"}).text(self.SAMPLE)
+        for leak in ("LAB-NODE", "192.168.1.5", "192.168.1.1", "8.8.8.8", "3C:52", "AIzaSy", "jdoe",
                      "me@corp", "fileserver", "2001:db8", "abcdefgh12345678", "u:p@", "hunter2", "sk-abcdef"):
             self.assertNotIn(leak, out, leak)
         for kept in ("127.0.0.1",):
