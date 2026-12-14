@@ -138,6 +138,11 @@ _BRIDGE_JS = r"""(() => {
       if (!picked.ok || !picked.path) return picked;
       args = [args[0], picked.path];
     }
+    if (method === 'open_xml_file' && (!args.length || !args[0])) {
+      const picked = await browserPickUpload('.xml,text/xml,application/xml');
+      if (!picked.ok || !picked.path) return picked;
+      args = [picked.path];
+    }
     const resp = await fetch(`/_netgit/api/${encodeURIComponent(method)}`, {
       method: 'POST',
       headers: { ...baseHeaders, 'Content-Type': 'application/json' },
@@ -361,6 +366,9 @@ class LocalBrowserServer:
                     allowed_dirs = [server_ref.bridge.export_dir()]
                     if server_ref.bridge._last_export_path:
                         allowed_dirs.append(Path(server_ref.bridge._last_export_path).parent)
+                    ep_out = getattr(server_ref.bridge, "_ep_last_outcome", None) or {}
+                    if isinstance(ep_out, dict) and ep_out.get("report_dir"):
+                        allowed_dirs.append(Path(str(ep_out["report_dir"])))
                     target = None
                     for d in allowed_dirs:
                         cand = (d / fname).resolve()

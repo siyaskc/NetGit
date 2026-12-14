@@ -40,7 +40,7 @@
             </svg>
           </div>
           <span class="brand-title">NetGit</span>
-          <span id="topbar-version" class="version-chip mono">v5.2.5</span>
+          <span id="topbar-version" class="version-chip mono">v5.2.6</span>
         </div>
 
         <div class="ctx-strip">
@@ -129,14 +129,14 @@
           </div>
           <div class="sidebar-bot-speech">
             <span id="sb-bot-status-pill" class="bot-greet-pill">AI Assistant</span>
-            <span class="sidebar-bot-text">Hi, I am your assistant. I am your AI assistant.</span>
+            <span class="sidebar-bot-text">Hi, I am your AI assistant.</span>
           </div>
         </button>
 
         <!-- Non-Overlapping Clean Footer -->
         <div class="sidebar-footer">
           <div class="footer-row-top">
-            <span id="footer-version" class="mono" style="font-size:12px; font-weight:700; color:var(--violet-soft);">v5.2.5</span>
+            <span id="footer-version" class="mono" style="font-size:12px; font-weight:700; color:var(--violet-soft);">v5.2.6</span>
             <span class="footer-hide-collapsed status-pill pill-violet" style="font-size:9.5px;">Local Core</span>
           </div>
 
@@ -339,6 +339,18 @@
                 </div>
               </div>
 
+              <!-- Scan Behavior Options -->
+              <div class="grid-2" style="gap:10px;">
+                <label class="skeuo-well" style="display:flex; align-items:center; gap:9px; padding:10px 12px; cursor:pointer; font-size:12px;">
+                  <input id="scan-opt-auto-topo" type="checkbox" checked class="netgit-cb" />
+                  <span>Auto-update Topology map when scan finishes</span>
+                </label>
+                <label class="skeuo-well" style="display:flex; align-items:center; gap:9px; padding:10px 12px; cursor:pointer; font-size:12px;">
+                  <input id="scan-opt-remediation" type="checkbox" checked class="netgit-cb" />
+                  <span>Include remediation advice &amp; commands in exports</span>
+                </label>
+              </div>
+
               <!-- Authorization Banner -->
               <label id="scan-consent-label" class="skeuo-well consent-banner">
                 <input id="scan-auth-cb" type="checkbox" class="netgit-cb" />
@@ -430,6 +442,7 @@
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
                   <button type="button" data-quick-export="pdf" class="btn-violet scan-qexport-btn" style="padding:5px 10px; font-size:11px;">Export PDF</button>
                   <button type="button" data-quick-export="html" class="btn-skeuo scan-qexport-btn" style="padding:5px 10px; font-size:11px;">HTML</button>
+                  <button type="button" data-quick-export="xml" class="btn-skeuo scan-qexport-btn" style="padding:5px 10px; font-size:11px;">XML</button>
                   <button type="button" data-quick-export="txt" class="btn-skeuo scan-qexport-btn" style="padding:5px 10px; font-size:11px;">TXT</button>
                   <button type="button" data-quick-export="json" class="btn-skeuo scan-qexport-btn" style="padding:5px 10px; font-size:11px;">JSON</button>
                 </div>
@@ -634,6 +647,11 @@
                 <button id="ai-tab-chat" type="button" class="btn-violet">Chat</button>
                 <button id="ai-tab-settings" type="button" class="btn-skeuo">Cloud AI Settings</button>
               </div>
+            </div>
+
+            <!-- Live Endpoint Context Bar -->
+            <div id="ai-ctx-bar" class="skeuo-well mono" style="padding:10px 14px; font-size:11.5px; color:var(--text-secondary); display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+              Live endpoint context loading…
             </div>
 
             <!-- Chat Panel -->
@@ -990,32 +1008,110 @@
           </section>
 
           <!-- ===============================================================
-               VIEW 11: ENDPOINT SECURITY (LAUNCHER & LIVE BACKGROUND MIRROR)
+               VIEW 11: ENDPOINT SECURITY (LAUNCHER & DETAILED AUDIT + XML VIEW)
                =============================================================== -->
           <section id="view-endpoint" class="page-section">
             <div class="page-header">
               <div>
                 <h1 class="page-title">Endpoint Security</h1>
-                <p class="page-subtitle">Runs 65 Windows / 66 Linux read-only security hardening checks in background &amp; dedicated window.</p>
+                <p class="page-subtitle">Runs 65 Windows / 66 Linux read-only security hardening checks in background &amp; dedicated window, with PoC details and XML reports.</p>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button id="ep-open-win-btn" type="button" class="btn-violet">Open Dedicated Window</button>
                 <button id="ep-main-start-btn" type="button" class="btn-skeuo">Run in Background</button>
+                <button id="ep-main-cancel-btn" type="button" class="btn-skeuo" disabled>Cancel</button>
+                <button id="ep-main-open-xml-file-btn" type="button" class="btn-skeuo">Open XML File…</button>
               </div>
             </div>
 
             <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+                <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                  <input id="ep-main-label-inp" class="skeuo-input" style="width:190px;" type="text" placeholder="System label (optional)" />
+                  <input id="ep-main-search" class="skeuo-input" style="width:200px;" type="text" placeholder="Filter issues or PoCs..." />
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:7px; align-items:center;">
+                  <button id="ep-main-open-html-btn" type="button" class="btn-skeuo" disabled>Open HTML</button>
+                  <button id="ep-main-open-pdf-btn" type="button" class="btn-skeuo" disabled>Open PDF</button>
+                  <button id="ep-main-open-xml-btn" type="button" class="btn-skeuo" disabled>Open XML</button>
+                  <button id="ep-main-view-xml-btn" type="button" class="btn-skeuo" disabled>View XML</button>
+                  <button id="ep-main-open-dir-btn" type="button" class="btn-skeuo" disabled>Open Folder</button>
+                </div>
+              </div>
+
               <div class="progress-track">
                 <div id="ep-main-bar" class="progress-fill-violet" style="width:0%;"></div>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:12px;" class="mono">
-                <span id="ep-main-status" style="color:var(--text-primary);">Click Open Dedicated Window to launch the standalone Endpoint Security console &amp; audit view.</span>
+                <span id="ep-main-status" style="color:var(--text-primary);">Run an Endpoint Security audit in background, open the Dedicated Window, or inspect a saved XML report.</span>
                 <span id="ep-main-tally" style="color:var(--violet-soft);">0 / 65 checks</span>
               </div>
-              <div id="ep-main-summary" class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">
-                Results, severity counts, and Proof-of-Concept evidence automatically synchronize here and inside the dedicated Endpoint Security window.
+              <div id="ep-main-summary" class="skeuo-well" style="padding:11px 13px; font-size:12px; color:var(--text-secondary);">
+                Detailed findings, Proof-of-Concept evidence, skipped check reasons, and XML output synchronize automatically here and in the dedicated Endpoint Security window.
               </div>
             </div>
+
+            <div class="ep-kpi-grid">
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">Critical</div>
+                <div id="ep-main-cnt-critical" class="card-big-val" style="color:var(--fail-color);">0</div>
+              </div>
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">High</div>
+                <div id="ep-main-cnt-high" class="card-big-val" style="color:#FB923C;">0</div>
+              </div>
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">Medium</div>
+                <div id="ep-main-cnt-medium" class="card-big-val" style="color:var(--warn-color);">0</div>
+              </div>
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">Low</div>
+                <div id="ep-main-cnt-low" class="card-big-val" style="color:var(--violet-soft);">0</div>
+              </div>
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">Good Checks</div>
+                <div id="ep-main-cnt-good" class="card-big-val" style="color:var(--pass-color);">0</div>
+              </div>
+              <div class="skeuo-card card-pad">
+                <div class="card-kicker">Not Checked</div>
+                <div id="ep-main-cnt-not" class="card-big-val" style="color:var(--text-secondary);">0</div>
+              </div>
+            </div>
+
+            <div id="ep-main-device" class="skeuo-card card-pad mono" style="display:none; font-size:11.5px; color:var(--text-secondary);"></div>
+
+            <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span style="font-size:13.5px; font-weight:700; color:#FFFFFF;">Detailed Findings, Recommendations &amp; Proof of Concept</span>
+                <div id="ep-main-filter-pills" style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button type="button" data-epsev="ALL" class="btn-violet ep-main-filter-btn" style="padding:5px 11px; font-size:11px;">All</button>
+                  <button type="button" data-epsev="CRITICAL" class="btn-skeuo ep-main-filter-btn" style="padding:5px 11px; font-size:11px;">Critical</button>
+                  <button type="button" data-epsev="HIGH" class="btn-skeuo ep-main-filter-btn" style="padding:5px 11px; font-size:11px;">High</button>
+                  <button type="button" data-epsev="MEDIUM" class="btn-skeuo ep-main-filter-btn" style="padding:5px 11px; font-size:11px;">Medium</button>
+                  <button type="button" data-epsev="LOW" class="btn-skeuo ep-main-filter-btn" style="padding:5px 11px; font-size:11px;">Low</button>
+                </div>
+              </div>
+              <div id="ep-main-findings" style="display:flex; flex-direction:column; gap:10px;">
+                <div class="skeuo-well" style="padding:14px; font-size:12px; color:var(--text-secondary);">
+                  No Endpoint Security audit completed or XML file loaded yet.
+                </div>
+              </div>
+            </div>
+
+            <details id="ep-main-not-checked-box" class="skeuo-card card-pad" style="display:none;">
+              <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:var(--text-secondary);">
+                Checks Not Completed / Admin-Restricted (<span id="ep-main-not-checked-count">0</span>)
+              </summary>
+              <div id="ep-main-not-checked" style="margin-top:10px; display:flex; flex-direction:column; gap:6px;"></div>
+            </details>
+
+            <details id="ep-main-xml-panel" class="skeuo-card card-pad" style="display:none;">
+              <summary style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12.5px; font-weight:700; color:var(--violet-soft);">
+                <span>XML Report Source (<span id="ep-main-xml-path" class="mono" style="font-size:11px; color:var(--text-secondary);">EndpointReport.xml</span>)</span>
+                <button id="ep-main-xml-copy-btn" type="button" class="btn-skeuo" style="padding:4px 10px; font-size:11px;">Copy XML</button>
+              </summary>
+              <pre id="ep-main-xml-pre" class="skeuo-well mono xml-viewer" style="margin-top:10px;"></pre>
+            </details>
           </section>
 
           <!-- ===============================================================
@@ -1037,9 +1133,15 @@
                   <span style="font-size:12px;">Anonymize sensitive data (host, user, domain, Wi-Fi name, IPs, MACs)</span>
                 </label>
 
+                <label class="skeuo-well" style="display:flex; align-items:center; gap:9px; padding:10px 12px; cursor:pointer;">
+                  <input id="export-remediation-cb" type="checkbox" checked class="netgit-cb" />
+                  <span style="font-size:12px;">Include remediation advice &amp; repair commands</span>
+                </label>
+
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                   <button type="button" data-export="pdf" class="btn-violet export-btn">Export PDF</button>
                   <button type="button" data-export="html" class="btn-violet export-btn">Export HTML</button>
+                  <button type="button" data-export="xml" class="btn-skeuo export-btn">Export XML</button>
                   <button type="button" data-export="txt" class="btn-skeuo export-btn">Export TXT</button>
                   <button type="button" data-export="json" class="btn-skeuo export-btn">Export JSON</button>
                   <button id="export-copy-btn" type="button" class="btn-skeuo">Copy Text</button>
@@ -1093,6 +1195,70 @@
 
         </div>
       </main>
+    </div>
+  </div>
+
+  <!-- Refresh Confirmation Modal -->
+  <div id="refresh-confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="refresh-confirm-title">
+    <div class="modal-card" style="max-width:440px;">
+      <div class="modal-header">
+        <span id="refresh-confirm-title" class="modal-title">Refresh from the start?</span>
+      </div>
+      <p style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">
+        Are you sure you want to reset discovered host details and re-run detection from the beginning for hostname, local IP address, active adapter, and gateway?
+      </p>
+      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:4px;">
+        <button id="refresh-confirm-cancel" type="button" class="btn-skeuo">Cancel</button>
+        <button id="refresh-confirm-yes" type="button" class="btn-violet">Yes, Refresh</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full 360 Scan Configuration Modal -->
+  <div id="scan-config-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="scan-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <div id="scan-modal-title" class="modal-title">Configure Full 360° Scan</div>
+          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Tick the diagnostic categories and options to include in this scan.</div>
+        </div>
+        <span id="scan-modal-summary" class="status-pill pill-violet mono">0 / 11 modules</span>
+      </div>
+
+      <div>
+        <div style="font-size:11px; color:var(--text-secondary); margin-bottom:7px; text-transform:uppercase; letter-spacing:0.05em;">Quick Presets</div>
+        <div id="scan-modal-presets" style="display:flex; flex-wrap:wrap; gap:7px;"></div>
+      </div>
+
+      <div>
+        <div style="font-size:11px; color:var(--text-secondary); margin-bottom:7px; text-transform:uppercase; letter-spacing:0.05em;">Scan Categories (Tick to Include)</div>
+        <div id="scan-modal-cats" class="grid-2" style="gap:10px;"></div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <label class="skeuo-well" style="display:flex; align-items:center; gap:9px; padding:9px 12px; cursor:pointer; font-size:12px;">
+          <input id="scan-modal-topo-cb" type="checkbox" checked class="netgit-cb" />
+          <span>Auto-update Topology map after scan</span>
+        </label>
+        <label class="skeuo-well" style="display:flex; align-items:center; gap:9px; padding:9px 12px; cursor:pointer; font-size:12px;">
+          <input id="scan-modal-remediation-cb" type="checkbox" checked class="netgit-cb" />
+          <span>Include remediation advice &amp; repair commands in reports</span>
+        </label>
+        <label id="scan-modal-consent-label" class="skeuo-well consent-banner">
+          <input id="scan-modal-auth-cb" type="checkbox" class="netgit-cb" />
+          <span style="font-size:12px; color:#FDE68A;">
+            I am authorized to scan this network (required for Built-in Port &amp; LAN Sweep).
+          </span>
+        </label>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:4px;">
+        <button id="scan-modal-advanced-btn" type="button" class="btn-skeuo">More Options &amp; Targets…</button>
+        <div style="display:flex; gap:9px;">
+          <button id="scan-modal-cancel-btn" type="button" class="btn-skeuo">Cancel</button>
+          <button id="scan-modal-start-btn" type="button" class="btn-violet">Start Scan</button>
+        </div>
+      </div>
     </div>
   </div>
 

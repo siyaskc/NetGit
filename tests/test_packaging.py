@@ -24,6 +24,7 @@ class Packaging(unittest.TestCase):
         script = (ROOT / "installer.iss").read_text(encoding="utf-8")
         self.assertIn("LicenseFile=LICENSE_AND_PRIVACY.txt", script)
         self.assertIn(f'#define AppVersion "{__version__}"', script)
+        self.assertIn("UninstallDisplayName={#AppName}", script)
         for name in ("{group}", "{autodesktop}", "OutputBaseFilename=NetGit-Setup-v{#AppVersion}"):
             self.assertIn(name, script)
 
@@ -91,7 +92,7 @@ class Packaging(unittest.TestCase):
         self.assertEqual([e[0] for e in ns["a"].binaries], ["libwebkit2gtk-4.1.so.0", "libz.so.1"])
 
     def test_version_is_consistent_everywhere(self):
-        self.assertEqual(__version__, "5.2.5")
+        self.assertEqual(__version__, "5.2.6")
         self.assertEqual(build.SETUP.name, f"NetGit-Setup-v{__version__}.exe")
         for name in ("README.md", "RELEASE_NOTES.md", "installer.iss"):
             self.assertIn(__version__, (ROOT / name).read_text(encoding="utf-8"), name)

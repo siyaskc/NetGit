@@ -1,3 +1,15 @@
+## NetGit 5.2.6
+
+**Faster initial host/IP discovery, confirmed full re-discovery, Windows split-screen snap support, configurable Full 360° Scan checkboxes, and detailed Endpoint Security & XML report inspection.**
+
+### What's new in 5.2.6
+
+- **Immediate Host, Adapter & IP Discovery:** Seeds hostname, active interface, local IP, gateway, DNS, and MTU immediately at startup without blocking UI initialization, and passes live host context to the offline AI Assistant prior to running a scan.
+- **Confirmed Refresh From the Start:** Prompts for confirmation before resetting cached discovery state and running a clean end-to-end re-detection of hostname, IP, adapter, and gateway.
+- **Windows Split-Screen & Snap Layout:** Lowers window minimum bounds and adapts the top bar, context indicators, and navigation drawer cleanly for half-screen Snap and narrow windows.
+- **Configurable Full 360° Scan Dialog & Checkboxes:** Opens a scan configuration dialog from the header `Run Full 360° Scan` action and adds category tick boxes and scan options across both the dialog and Full 360° Scan page.
+- **Detailed Endpoint Security & XML Support:** Surfaces Endpoint Security severity KPIs, Proof-of-Concept evidence, skipped check reasons, structured `.xml` report generation, and safe DTD-free local `.xml` file inspection across both views and report exports (keeping default anonymization enabled).
+
 ## NetGit 5.2.5
 
 **Fixes unstyled pages in Linux local-browser fallback mode so local stylesheets, scripts, and diagnostic bridge calls load reliably over authenticated loopback sessions.**
@@ -122,7 +134,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v5.2.5.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.2.6.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

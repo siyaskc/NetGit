@@ -1,4 +1,4 @@
-/* NetGit v5.2.5 Desktop Client (100% local offline JS wired to pywebview js_api) */
+/* NetGit v5.2.6 Desktop Client (100% local offline JS wired to pywebview js_api) */
 (() => {
   'use strict';
 
@@ -40,10 +40,13 @@
 
   const state = {
     app: null,
+    snapshot: null,
     currentView: 'dashboard',
     selectedModules: new Set(),
     scanning: false,
     scanFilter: 'all',
+    scanAutoTopo: true,
+    scanIncludeRemediation: true,
     searchQuery: '',
     watchRunning: false,
     watchFilter: 'all',
@@ -59,6 +62,9 @@
     wsLoaded: false,
     wsDuration: 10,
     verifyFilePath: '',
+    epOutcome: null,
+    epSevFilter: 'ALL',
+    epSearch: '',
     reducedMotion: false,
   };
 
@@ -181,7 +187,9 @@
     if (viewId === 'watch' && !$('watch-targets-input').value.trim()) populateWatchDefaults();
     if (viewId === 'endpoint') {
       const a = api();
-      if (a) a.open_endpoint_window();
+      if (a) {
+        a.ep_status().then((s) => { if (s && s.result) applyEpOutcomeMain(s.result); });
+      }
     }
   }
 
@@ -190,30 +198,51 @@
   // ---------------------------------------------------------------------------
   // Context & Dashboard Rendering
   // ---------------------------------------------------------------------------
+  function updateAiContextBar(snap) {
+    const bar = $('ai-ctx-bar');
+    if (!bar || !snap) return;
+    const dnsFirst = Array.isArray(snap.dns_servers) && snap.dns_servers.length ? snap.dns_servers[0] : '';
+    const bits = [
+      `<span><strong style="color:var(--violet-soft);">Host:</strong> ${esc(snap.hostname || 'Detecting…')}</span>`,
+      `<span><strong style="color:var(--violet-soft);">OS:</strong> ${esc(snap.os || '–')}</span>`,
+      `<span><strong style="color:var(--violet-soft);">Adapter:</strong> ${esc(snap.adapter || 'Detecting…')}</span>`,
+      `<span><strong style="color:var(--violet-soft);">IP:</strong> ${esc(snap.local_ip || '–')}</span>`,
+      snap.gateway ? `<span><strong style="color:var(--violet-soft);">Gateway:</strong> ${esc(snap.gateway)}</span>` : '',
+      dnsFirst ? `<span><strong style="color:var(--violet-soft);">DNS:</strong> ${esc(dnsFirst)}</span>` : '',
+      snap.link_speed ? `<span><strong style="color:var(--violet-soft);">Link:</strong> ${esc(snap.link_speed)}</span>` : '',
+    ].filter(Boolean);
+    bar.innerHTML = bits.join(' <span style="color:var(--text-muted);">•</span> ');
+  }
+
   function applySnapshot(snap) {
     if (!snap) return;
-    $('ctx-host').textContent = snap.hostname || 'This PC';
-    $('ctx-os').textContent = snap.os || 'Unknown OS';
-    $('ctx-adapter').textContent = snap.adapter || 'No active adapter';
-    $('ctx-ip').textContent = snap.local_ip || '-';
+    state.snapshot = snap;
+    $('ctx-host').textContent = snap.hostname || 'Detecting…';
+    $('ctx-os').textContent = snap.os || '–';
+    $('ctx-adapter').textContent = snap.adapter || 'Detecting…';
+    $('ctx-ip').textContent = snap.local_ip || '–';
     const adminPill = $('ctx-admin');
     if (snap.is_admin) {
       adminPill.textContent = 'ADMIN';
       adminPill.className = 'admin-pill';
     } else {
-      adminPill.textContent = state.app && state.app.platform === 'Linux' ? 'STANDARD' : 'STANDARD';
+      adminPill.textContent = 'STANDARD';
       adminPill.className = 'admin-pill std';
     }
 
     // Dashboard tiles
-    const online = Boolean(snap.local_ip && snap.local_ip !== '-');
+    const online = Boolean(snap.local_ip && snap.local_ip !== '-' && snap.local_ip !== '–');
     const epPill = $('dash-endpoint-pill');
-    epPill.textContent = online ? 'ONLINE' : 'LIMITED';
+    epPill.textContent = online ? 'ONLINE' : 'DETECTING';
     epPill.className = `status-pill ${online ? 'pill-pass' : 'pill-warn'}`;
     $('dash-ip').textContent = snap.local_ip || '–';
     const subParts = [snap.hostname, snap.adapter, snap.mtu ? `MTU ${snap.mtu}` : ''].filter(Boolean);
     $('dash-endpoint-sub').textContent = subParts.join(' • ') || 'Ready';
-    $('dash-gw-ip').textContent = snap.gateway || 'No gateway';
+    $('dash-gw-ip').textContent = snap.gateway || 'Detecting…';
+    if ($('dash-dns-val') && !state.app?.report && Array.isArray(snap.dns_servers) && snap.dns_servers.length) {
+      $('dash-dns-val').textContent = snap.dns_servers[0];
+    }
+    updateAiContextBar(snap);
 
     if (!$('watch-targets-input').value.trim() && snap.gateway && !state.watchRunning) {
       populateWatchDefaults();
@@ -376,11 +405,16 @@
       const mods = state.app.modules.filter(
         (m) => m.group === group && (!q || m.label.toLowerCase().includes(q) || group.toLowerCase().includes(q))
       );
+      const checkedCount = mods.filter((m) => state.selectedModules.has(m.key)).length;
+      const allChecked = mods.length > 0 && checkedCount === mods.length;
       return `
         <div class="skeuo-well" style="padding:14px 16px; display:flex; flex-direction:column; gap:8px;">
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:7px;">
-            <span style="font-size:11px; font-weight:700; letter-spacing:0.06em; color:var(--violet-soft);">${esc(group.toUpperCase())}</span>
-            <span class="mono" style="font-size:10.5px; color:var(--text-secondary);">${mods.length} mod</span>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" data-group="${esc(group)}" class="netgit-cb cat-master-cb" ${allChecked ? 'checked' : ''} />
+              <span style="font-size:11px; font-weight:700; letter-spacing:0.06em; color:var(--violet-soft);">${esc(group.toUpperCase())}</span>
+            </label>
+            <span class="mono" style="font-size:10.5px; color:var(--text-secondary);">${checkedCount}/${mods.length} mod</span>
           </div>
           ${mods.length ? mods.map((m) => `
             <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 6px; border-radius:9px; cursor:pointer;">
@@ -395,14 +429,117 @@
       `;
     }).join('');
 
+    grid.querySelectorAll('.cat-master-cb').forEach((cb) => {
+      const grp = cb.dataset.group;
+      const mods = state.app.modules.filter((m) => m.group === grp);
+      const cnt = mods.filter((m) => state.selectedModules.has(m.key)).length;
+      cb.checked = mods.length > 0 && cnt === mods.length;
+      cb.indeterminate = cnt > 0 && cnt < mods.length;
+      cb.addEventListener('change', () => {
+        mods.forEach((m) => {
+          if (cb.checked) state.selectedModules.add(m.key);
+          else state.selectedModules.delete(m.key);
+        });
+        renderProfilePills();
+        renderModulesGrid();
+        refreshPlanCounters();
+        renderScanConfigModal();
+      });
+    });
+
     grid.querySelectorAll('.mod-cb').forEach((cb) => {
       cb.addEventListener('change', () => {
         if (cb.checked) state.selectedModules.add(cb.dataset.mid);
         else state.selectedModules.delete(cb.dataset.mid);
         renderProfilePills();
+        renderModulesGrid();
         refreshPlanCounters();
+        renderScanConfigModal();
       });
     });
+  }
+
+  function renderScanConfigModal() {
+    if (!state.app) return;
+    const modal = $('scan-config-modal');
+    const presetsEl = $('scan-modal-presets');
+    const catsEl = $('scan-modal-cats');
+    if (!modal || !presetsEl || !catsEl) return;
+
+    const wanted = state.selectedModules;
+    presetsEl.innerHTML = state.app.presets.map((p) => {
+      const active = p.modules.length === wanted.size && p.modules.every((k) => wanted.has(k));
+      return `<button type="button" data-mprof="${esc(p.key)}" class="modal-prof-btn ${active ? 'btn-violet' : 'btn-skeuo'}" style="padding:5px 11px; font-size:11px;">${esc(p.label)}</button>`;
+    }).join('');
+
+    presetsEl.querySelectorAll('.modal-prof-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = state.app.presets.find((x) => x.key === btn.dataset.mprof);
+        if (!preset) return;
+        state.selectedModules = new Set(preset.modules);
+        renderProfilePills();
+        renderModulesGrid();
+        refreshPlanCounters();
+        renderScanConfigModal();
+      });
+    });
+
+    catsEl.innerHTML = state.app.groups.map((grp) => {
+      const mods = state.app.modules.filter((m) => m.group === grp);
+      const cnt = mods.filter((m) => state.selectedModules.has(m.key)).length;
+      const checksCnt = mods.filter((m) => state.selectedModules.has(m.key)).reduce((a, m) => a + (m.checks || 0) + (m.has_stage ? 1 : 0), 0);
+      return `
+        <label class="skeuo-well" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; cursor:pointer;">
+          <span style="display:flex; align-items:center; gap:9px;">
+            <input type="checkbox" data-mgrp="${esc(grp)}" class="netgit-cb modal-cat-cb" ${mods.length && cnt === mods.length ? 'checked' : ''} />
+            <span style="font-size:12px; font-weight:600; color:#FFFFFF;">${esc(grp)}</span>
+          </span>
+          <span class="mono" style="font-size:10.5px; color:var(--violet-soft);">${cnt}/${mods.length} · ${checksCnt}c</span>
+        </label>
+      `;
+    }).join('');
+
+    catsEl.querySelectorAll('.modal-cat-cb').forEach((cb) => {
+      const grp = cb.dataset.mgrp;
+      const mods = state.app.modules.filter((m) => m.group === grp);
+      const cnt = mods.filter((m) => state.selectedModules.has(m.key)).length;
+      cb.checked = mods.length > 0 && cnt === mods.length;
+      cb.indeterminate = cnt > 0 && cnt < mods.length;
+      cb.addEventListener('change', () => {
+        mods.forEach((m) => {
+          if (cb.checked) state.selectedModules.add(m.key);
+          else state.selectedModules.delete(m.key);
+        });
+        renderProfilePills();
+        renderModulesGrid();
+        refreshPlanCounters();
+        renderScanConfigModal();
+      });
+    });
+
+    const totalMod = state.app.modules.length;
+    const totalChecks = state.app.modules.filter((m) => state.selectedModules.has(m.key)).reduce((a, m) => a + (m.checks || 0) + (m.has_stage ? 1 : 0), 0);
+    if ($('scan-modal-summary')) $('scan-modal-summary').textContent = `${state.selectedModules.size} / ${totalMod} modules · ~${totalChecks} checks`;
+    if ($('scan-modal-auth-cb') && $('scan-auth-cb')) $('scan-modal-auth-cb').checked = $('scan-auth-cb').checked;
+    if ($('scan-modal-topo-cb')) $('scan-modal-topo-cb').checked = state.scanAutoTopo;
+    if ($('scan-modal-remediation-cb')) $('scan-modal-remediation-cb').checked = state.scanIncludeRemediation;
+  }
+
+  function openScanConfigModal() {
+    renderScanConfigModal();
+    $('scan-config-modal')?.classList.add('open');
+  }
+
+  function closeScanConfigModal() {
+    $('scan-config-modal')?.classList.remove('open');
+  }
+
+  function openRefreshConfirmModal() {
+    $('refresh-confirm-modal')?.classList.add('open');
+  }
+
+  function closeRefreshConfirmModal() {
+    $('refresh-confirm-modal')?.classList.remove('open');
   }
 
   async function refreshPlanCounters() {
@@ -1499,10 +1636,118 @@
   // ---------------------------------------------------------------------------
   // View 10: Export & Verifier
   // ---------------------------------------------------------------------------
+  function epSeverityClass(sev) {
+    const s = String(sev || '').toUpperCase();
+    if (s === 'CRITICAL' || s === 'HIGH') return 'pill-fail';
+    if (s === 'MEDIUM') return 'pill-warn';
+    if (s === 'LOW') return 'pill-violet';
+    return 'pill-pass';
+  }
+
+  function renderEndpointFindingsMain() {
+    const box = $('ep-main-findings');
+    const res = state.epOutcome;
+    if (!box || !res) return;
+    const findings = (res.findings || []).filter((f) => {
+      if (state.epSevFilter !== 'ALL' && String(f.severity || '').toUpperCase() !== state.epSevFilter) return false;
+      if (!state.epSearch) return true;
+      const q = state.epSearch.toLowerCase();
+      return `${f.id || ''} ${f.title || ''} ${f.description || ''} ${f.recommendation || ''} ${f.poc_text || ''}`.toLowerCase().includes(q);
+    });
+    if (!findings.length) {
+      box.innerHTML = `<div class="skeuo-well" style="padding:14px; font-size:12px; color:${res.ok && !(res.findings || []).length ? 'var(--pass-color)' : 'var(--text-secondary)'};">
+        ${res.ok && !(res.findings || []).length ? 'All checked items passed cleanly — zero issues reported.' : 'No findings match the current severity or search filter.'}
+      </div>`;
+      return;
+    }
+    box.innerHTML = findings.map((f) => `
+      <details class="skeuo-well" style="padding:12px 14px;" ${f.severity === 'CRITICAL' || f.severity === 'HIGH' ? 'open' : ''}>
+        <summary style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:10px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="mono" style="font-size:11px; color:var(--text-muted);">${esc(f.id || '')}</span>
+            <span class="status-pill ${epSeverityClass(f.severity)}">${esc(f.severity || 'INFO')}</span>
+            <strong style="color:#FFFFFF; font-size:13px;">${esc(f.title || 'Finding')}</strong>
+          </div>
+          <span class="mono" style="font-size:10.5px; color:var(--violet-soft);">${esc(f.poc_id || '')}</span>
+        </summary>
+        <div style="margin-top:10px; font-size:12px; color:var(--text-secondary); line-height:1.5;">
+          <div>${esc(f.description || '')}</div>
+          ${f.recommendation ? `<div style="margin-top:8px; color:#FFFFFF;"><strong style="color:var(--violet-soft);">Recommendation:</strong> ${esc(f.recommendation)}</div>` : ''}
+          ${f.poc_text ? `<pre class="mono" style="margin-top:8px; padding:10px; background:#0D0E12; border-radius:10px; color:#DDD6FE; font-size:11px; overflow-x:auto;">${esc(f.poc_text)}</pre>` : ''}
+        </div>
+      </details>
+    `).join('');
+  }
+
+  function applyEpOutcomeMain(res) {
+    if (!res) return;
+    state.epOutcome = res;
+    if ($('ep-main-start-btn')) $('ep-main-start-btn').disabled = false;
+    if ($('ep-main-cancel-btn')) $('ep-main-cancel-btn').disabled = true;
+    if ($('ep-main-bar')) $('ep-main-bar').style.width = res.ok ? '100%' : '0%';
+
+    const sc = res.severity_counts || {};
+    const crit = sc.critical ?? (res.findings || []).filter((f) => f.severity === 'CRITICAL').length;
+    const high = sc.high ?? (res.findings || []).filter((f) => f.severity === 'HIGH').length;
+    const med = sc.medium ?? (res.findings || []).filter((f) => f.severity === 'MEDIUM').length;
+    const low = sc.low ?? (res.findings || []).filter((f) => f.severity === 'LOW').length;
+    if ($('ep-main-cnt-critical')) $('ep-main-cnt-critical').textContent = String(crit);
+    if ($('ep-main-cnt-high')) $('ep-main-cnt-high').textContent = String(high);
+    if ($('ep-main-cnt-medium')) $('ep-main-cnt-medium').textContent = String(med);
+    if ($('ep-main-cnt-low')) $('ep-main-cnt-low').textContent = String(low);
+    if ($('ep-main-cnt-good')) $('ep-main-cnt-good').textContent = String(res.good || 0);
+    if ($('ep-main-cnt-not')) $('ep-main-cnt-not').textContent = String(res.not_checked || 0);
+
+    if ($('ep-main-open-html-btn')) $('ep-main-open-html-btn').disabled = !res.html_path;
+    if ($('ep-main-open-pdf-btn')) $('ep-main-open-pdf-btn').disabled = !res.pdf_path;
+    if ($('ep-main-open-xml-btn')) $('ep-main-open-xml-btn').disabled = !res.ok && !(res.findings || []).length;
+    if ($('ep-main-view-xml-btn')) $('ep-main-view-xml-btn').disabled = !res.ok && !(res.findings || []).length;
+    if ($('ep-main-open-dir-btn')) $('ep-main-open-dir-btn').disabled = !res.report_dir;
+
+    if ($('ep-main-tally')) $('ep-main-tally').textContent = `${res.checks_done || 0} / ${res.checks_total || 0} checks`;
+    if ($('ep-main-status')) {
+      if (res.cancelled) $('ep-main-status').textContent = 'Endpoint Security scan cancelled.';
+      else if (!res.ok) $('ep-main-status').textContent = res.error || 'Endpoint Security scan did not finish.';
+      else $('ep-main-status').textContent = `Done (${res.duration_s || 0}s): GOOD ${res.good || 0}, BAD ${res.bad || 0}, NOT CHECKED ${res.not_checked || 0}`;
+    }
+    if ($('ep-main-summary') && res.ok) {
+      $('ep-main-summary').textContent = `Findings: Critical ${crit} · High ${high} · Medium ${med} · Low ${low} · Reports ready (HTML / PDF / XML).`;
+    }
+
+    const dev = res.device || {};
+    const devEl = $('ep-main-device');
+    if (devEl) {
+      const parts = [
+        dev.hostname ? `Host: ${dev.hostname}` : '',
+        dev.ip_address && dev.ip_address !== '-' ? `IP: ${dev.ip_address}` : '',
+        dev.os ? `OS: ${dev.os}` : '',
+        dev.model ? `Model: ${dev.model}` : '',
+        dev.issues_summary ? `Summary: ${dev.issues_summary}` : '',
+      ].filter(Boolean);
+      devEl.style.display = parts.length ? 'block' : 'none';
+      devEl.textContent = parts.join('  •  ');
+    }
+
+    const ncItems = res.not_checked_items || [];
+    const ncBox = $('ep-main-not-checked-box');
+    if (ncBox && $('ep-main-not-checked')) {
+      ncBox.style.display = ncItems.length ? 'block' : 'none';
+      $('ep-main-not-checked-count').textContent = String(ncItems.length);
+      $('ep-main-not-checked').innerHTML = ncItems.map((it) => `
+        <div class="skeuo-well" style="padding:8px 11px; font-size:11.5px; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+          <strong style="color:#FFFFFF;">${esc(it.title || it.id || 'Check')}</strong>
+          <span class="mono" style="color:var(--text-muted);">${esc(it.reason || 'Skipped or requires elevated permissions')}</span>
+        </div>
+      `).join('');
+    }
+    renderEndpointFindingsMain();
+  }
+
   async function refreshExportPreview() {
     const a = api();
     if (!a) return;
     const anon = $('export-anon-cb').checked;
+    const inclRem = $('export-remediation-cb') ? $('export-remediation-cb').checked : state.scanIncludeRemediation;
     const pill = $('dash-privacy-pill');
     const pval = $('dash-privacy-val');
     if (pill && pval) {
@@ -1510,7 +1755,7 @@
       pill.className = `status-pill ${anon ? 'pill-pass' : 'pill-warn'}`;
       pval.textContent = anon ? 'Anonymized' : 'Unmasked';
     }
-    const res = await a.preview_export(anon);
+    const res = await a.preview_export(anon, inclRem);
     $('export-preview').textContent = res.text || '';
     document.querySelectorAll('.export-btn').forEach((b) => { b.disabled = !res.has_report; });
     $('export-copy-btn').disabled = !res.has_report;
@@ -1566,7 +1811,7 @@
         renderAiPrompts();
         if (state.app && state.app.connectors) hydrateConnectors(state.app.connectors);
         if (state.currentView === 'export') refreshExportPreview();
-        if (state.currentView === 'topology' && d.report.topology) refreshTopology(false);
+        if (state.scanAutoTopo && state.currentView === 'topology' && d.report.topology) refreshTopology(false);
         showToast('Diagnostic scan complete.');
         break;
       }
@@ -1662,11 +1907,13 @@
         } else {
           st.textContent = 'Up to date';
           st.style.color = 'var(--pass-color)';
-          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.5'} is up to date.`);
+          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.6'} is up to date.`);
         }
         break;
       }
       case 'ep_started':
+        if ($('ep-main-start-btn')) $('ep-main-start-btn').disabled = true;
+        if ($('ep-main-cancel-btn')) $('ep-main-cancel-btn').disabled = false;
         if ($('ep-main-bar')) $('ep-main-bar').style.width = '3%';
         if ($('ep-main-status')) $('ep-main-status').textContent = 'Running Endpoint Security checks in background...';
         if ($('ep-main-tally')) $('ep-main-tally').textContent = `0 / ${d.total || 65} checks`;
@@ -1677,16 +1924,7 @@
         if ($('ep-main-tally')) $('ep-main-tally').textContent = `${d.done || 0} / ${d.total || 65} checks (${d.elapsed_s || 0}s)`;
         break;
       case 'ep_done':
-        if ($('ep-main-bar')) $('ep-main-bar').style.width = d.ok ? '100%' : '0%';
-        if ($('ep-main-status')) {
-          $('ep-main-status').textContent = d.ok
-            ? `Done (${d.duration_s || 0}s): GOOD ${d.good}, BAD ${d.bad}, NOT CHECKED ${d.not_checked}`
-            : (d.error || 'Endpoint Security scan did not finish.');
-        }
-        if ($('ep-main-summary') && d.ok) {
-          const sc = d.severity_counts || {};
-          $('ep-main-summary').textContent = `Findings: Critical ${sc.critical || 0} · High ${sc.high || 0} · Medium ${sc.medium || 0} · Low ${sc.low || 0}. Open the Dedicated Window to view Proof-of-Concept evidence and recommendations.`;
-        }
+        applyEpOutcomeMain(d);
         if (d.ok) showToast('Endpoint Security background scan complete.');
         break;
       case 'verify_progress':
@@ -1743,7 +1981,7 @@
 
     $('sidebar-toggle').addEventListener('click', () => {
       const sb = $('sidebar');
-      if (window.innerWidth <= 860) sb.classList.toggle('mobile-open');
+      if (window.innerWidth <= 920) sb.classList.toggle('mobile-open');
       else sb.classList.toggle('collapsed');
     });
 
@@ -1806,10 +2044,7 @@
       btn.addEventListener('click', () => navigateTo(btn.dataset.goto));
     });
 
-    $('topbar-scan-btn').addEventListener('click', () => {
-      navigateTo('scan');
-      startFullScan();
-    });
+    $('topbar-scan-btn').addEventListener('click', () => openScanConfigModal());
 
     if ($('dash-run-scan-btn')) {
       $('dash-run-scan-btn').addEventListener('click', () => {
@@ -1818,10 +2053,89 @@
       });
     }
 
-    $('topbar-refresh-btn').addEventListener('click', async () => {
-      const a = api();
-      if (a) await a.refresh_context();
-      showToast('Refreshing adapter and gateway snapshot…');
+    $('topbar-refresh-btn').addEventListener('click', () => openRefreshConfirmModal());
+
+    if ($('refresh-confirm-cancel')) {
+      $('refresh-confirm-cancel').addEventListener('click', closeRefreshConfirmModal);
+    }
+    if ($('refresh-confirm-modal')) {
+      $('refresh-confirm-modal').addEventListener('click', (e) => {
+        if (e.target === $('refresh-confirm-modal')) closeRefreshConfirmModal();
+      });
+    }
+    if ($('refresh-confirm-yes')) {
+      $('refresh-confirm-yes').addEventListener('click', async () => {
+        closeRefreshConfirmModal();
+        $('ctx-host').textContent = 'Detecting…';
+        $('ctx-os').textContent = 'Detecting…';
+        $('ctx-adapter').textContent = 'Detecting…';
+        $('ctx-ip').textContent = '–';
+        $('dash-ip').textContent = '–';
+        $('dash-endpoint-sub').textContent = 'Re-detecting host, IP, and adapter from the start…';
+        if ($('ai-ctx-bar')) $('ai-ctx-bar').textContent = 'Resetting host context and re-running discovery from the start…';
+        const a = api();
+        if (a) await a.refresh_from_start();
+        showToast('Re-running host, IP, and adapter discovery from the start…');
+      });
+    }
+
+    // Scan Config Modal Controls
+    if ($('scan-config-modal')) {
+      $('scan-config-modal').addEventListener('click', (e) => {
+        if (e.target === $('scan-config-modal')) closeScanConfigModal();
+      });
+    }
+    if ($('scan-modal-cancel-btn')) $('scan-modal-cancel-btn').addEventListener('click', closeScanConfigModal);
+    if ($('scan-modal-advanced-btn')) {
+      $('scan-modal-advanced-btn').addEventListener('click', () => {
+        closeScanConfigModal();
+        navigateTo('scan');
+        if ($('targets-panel')) {
+          $('targets-panel').style.display = 'grid';
+          if ($('targets-arrow')) $('targets-arrow').textContent = '▾';
+        }
+      });
+    }
+    if ($('scan-modal-start-btn')) {
+      $('scan-modal-start-btn').addEventListener('click', () => {
+        closeScanConfigModal();
+        navigateTo('scan');
+        startFullScan();
+      });
+    }
+    if ($('scan-modal-auth-cb')) {
+      $('scan-modal-auth-cb').addEventListener('change', (e) => {
+        if ($('scan-auth-cb')) $('scan-auth-cb').checked = e.target.checked;
+      });
+    }
+    if ($('scan-auth-cb')) {
+      $('scan-auth-cb').addEventListener('change', (e) => {
+        if ($('scan-modal-auth-cb')) $('scan-modal-auth-cb').checked = e.target.checked;
+      });
+    }
+    const syncTopoOpt = (val) => {
+      state.scanAutoTopo = Boolean(val);
+      if ($('scan-opt-auto-topo')) $('scan-opt-auto-topo').checked = state.scanAutoTopo;
+      if ($('scan-modal-topo-cb')) $('scan-modal-topo-cb').checked = state.scanAutoTopo;
+    };
+    const syncRemOpt = (val) => {
+      state.scanIncludeRemediation = Boolean(val);
+      if ($('scan-opt-remediation')) $('scan-opt-remediation').checked = state.scanIncludeRemediation;
+      if ($('scan-modal-remediation-cb')) $('scan-modal-remediation-cb').checked = state.scanIncludeRemediation;
+      if ($('export-remediation-cb')) $('export-remediation-cb').checked = state.scanIncludeRemediation;
+      if (state.currentView === 'export') refreshExportPreview();
+    };
+    if ($('scan-opt-auto-topo')) $('scan-opt-auto-topo').addEventListener('change', (e) => syncTopoOpt(e.target.checked));
+    if ($('scan-modal-topo-cb')) $('scan-modal-topo-cb').addEventListener('change', (e) => syncTopoOpt(e.target.checked));
+    if ($('scan-opt-remediation')) $('scan-opt-remediation').addEventListener('change', (e) => syncRemOpt(e.target.checked));
+    if ($('scan-modal-remediation-cb')) $('scan-modal-remediation-cb').addEventListener('change', (e) => syncRemOpt(e.target.checked));
+    if ($('export-remediation-cb')) $('export-remediation-cb').addEventListener('change', (e) => syncRemOpt(e.target.checked));
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeRefreshConfirmModal();
+        closeScanConfigModal();
+      }
     });
 
     $('global-search').addEventListener('input', (e) => {
@@ -1900,7 +2214,8 @@
         const a = api();
         if (!a) return;
         const anon = $('scan-export-anon-cb') ? $('scan-export-anon-cb').checked : $('export-anon-cb').checked;
-        const res = await a.save_export(btn.dataset.quickExport, anon, null);
+        const inclRem = $('scan-opt-remediation') ? $('scan-opt-remediation').checked : state.scanIncludeRemediation;
+        const res = await a.save_export(btn.dataset.quickExport, anon, null, inclRem);
         if (res.ok) showToast(`Exported ${res.format.toUpperCase()}: ${res.path}`);
         else if (!res.cancelled) showToast(res.error || 'Export failed.');
       });
@@ -1952,9 +2267,87 @@
       $('ep-main-start-btn').addEventListener('click', async () => {
         const a = api();
         if (!a) return;
-        await a.open_endpoint_window();
-        const res = await a.ep_start({ label: '' });
+        const label = $('ep-main-label-inp') ? $('ep-main-label-inp').value : '';
+        const res = await a.ep_start({ label });
         if (!res.ok) showToast(res.error || 'Could not start Endpoint Security audit.');
+      });
+    }
+    if ($('ep-main-cancel-btn')) {
+      $('ep-main-cancel-btn').addEventListener('click', () => api() && api().ep_cancel());
+    }
+    if ($('ep-main-search')) {
+      $('ep-main-search').addEventListener('input', (e) => {
+        state.epSearch = e.target.value || '';
+        renderEndpointFindingsMain();
+      });
+    }
+    document.querySelectorAll('.ep-main-filter-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.epSevFilter = b.dataset.epsev || 'ALL';
+        document.querySelectorAll('.ep-main-filter-btn').forEach((x) => {
+          x.className = `ep-main-filter-btn ${x.dataset.epsev === state.epSevFilter ? 'btn-violet' : 'btn-skeuo'}`;
+        });
+        renderEndpointFindingsMain();
+      });
+    });
+    if ($('ep-main-open-html-btn')) $('ep-main-open-html-btn').addEventListener('click', () => api() && api().ep_open_report('html'));
+    if ($('ep-main-open-pdf-btn')) $('ep-main-open-pdf-btn').addEventListener('click', () => api() && api().ep_open_report('pdf'));
+    if ($('ep-main-open-xml-btn')) $('ep-main-open-xml-btn').addEventListener('click', () => api() && api().ep_open_report('xml'));
+    if ($('ep-main-open-dir-btn')) $('ep-main-open-dir-btn').addEventListener('click', () => api() && api().ep_open_report('folder'));
+    if ($('ep-main-view-xml-btn')) {
+      $('ep-main-view-xml-btn').addEventListener('click', async () => {
+        const a = api();
+        if (!a) return;
+        const res = await a.ep_get_xml();
+        if (!res.ok) { showToast(res.error || 'No XML report available yet.'); return; }
+        if ($('ep-main-xml-path')) $('ep-main-xml-path').textContent = res.path || res.name || 'EndpointReport.xml';
+        if ($('ep-main-xml-pre')) $('ep-main-xml-pre').textContent = res.xml || '';
+        if ($('ep-main-xml-panel')) {
+          $('ep-main-xml-panel').style.display = 'block';
+          $('ep-main-xml-panel').open = true;
+        }
+      });
+    }
+    if ($('ep-main-open-xml-file-btn')) {
+      $('ep-main-open-xml-file-btn').addEventListener('click', async () => {
+        const a = api();
+        if (!a) return;
+        const res = await a.open_xml_file('');
+        if (!res.ok) {
+          if (!res.cancelled) showToast(res.error || 'Could not open XML file.');
+          return;
+        }
+        const sum = res.summary || {};
+        const cnt = sum.counts || {};
+        applyEpOutcomeMain({
+          ok: true,
+          duration_s: 0,
+          good: cnt.good || 0,
+          bad: cnt.bad || (sum.findings || []).length,
+          not_checked: cnt.not_checked || (sum.not_checked_items || []).length,
+          checks_done: cnt.checks_done || cnt.checks_total || (sum.findings || []).length,
+          checks_total: cnt.checks_total || (sum.findings || []).length,
+          severity_counts: sum.severity_counts || {},
+          device: sum.device || {},
+          findings: sum.findings || [],
+          not_checked_items: sum.not_checked_items || [],
+        });
+        if ($('ep-main-status')) $('ep-main-status').textContent = `Loaded XML: ${res.name} (<${sum.root_tag || 'xml'}>, ${sum.node_count || 0} nodes)`;
+        if ($('ep-main-xml-path')) $('ep-main-xml-path').textContent = res.path || res.name || 'Loaded XML';
+        if ($('ep-main-xml-pre')) $('ep-main-xml-pre').textContent = res.xml || '';
+        if ($('ep-main-xml-panel')) {
+          $('ep-main-xml-panel').style.display = 'block';
+          $('ep-main-xml-panel').open = true;
+        }
+        showToast(`Opened XML file: ${res.name}`);
+      });
+    }
+    if ($('ep-main-xml-copy-btn')) {
+      $('ep-main-xml-copy-btn').addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const txt = $('ep-main-xml-pre') ? $('ep-main-xml-pre').textContent : '';
+        if (txt) copyText(txt, 'XML copied to clipboard.');
       });
     }
     $('topo-copy-btn').addEventListener('click', async () => {
@@ -2298,7 +2691,8 @@
         const a = api();
         if (!a) return;
         const fmt = btn.dataset.export;
-        const res = await a.save_export(fmt, $('export-anon-cb').checked, null);
+        const inclRem = $('export-remediation-cb') ? $('export-remediation-cb').checked : state.scanIncludeRemediation;
+        const res = await a.save_export(fmt, $('export-anon-cb').checked, null, inclRem);
         if (res.ok) {
           $('export-status').textContent = `Saved ${res.format.toUpperCase()} report: ${res.path}`;
           $('export-open-btn').style.display = 'inline-flex';
@@ -2354,6 +2748,7 @@
     }
     if ($('ep-main-tally') && init.endpoint_info) {
       $('ep-main-tally').textContent = `0 / ${init.endpoint_info.expected_checks || 65} checks`;
+      if (init.endpoint_info.result) applyEpOutcomeMain(init.endpoint_info.result);
     }
 
     applySnapshot(init.snapshot);

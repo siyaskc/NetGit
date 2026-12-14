@@ -70,6 +70,8 @@
 
     <main class="ep-body">
       <div class="ep-inner">
+        <div id="ep-device-meta" class="skeuo-card card-pad mono" style="display:none; font-size:11.5px; color:var(--text-secondary);"></div>
+
         <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
             <div>
@@ -77,9 +79,12 @@
               <div class="page-subtitle">Executes NetGit's bundled read-only EndpointCheck suite without blocking the main workspace.</div>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <input id="ep-label-inp" class="skeuo-input" style="width:210px;" type="text" placeholder="System label (optional)" />
+              <input id="ep-label-inp" class="skeuo-input" style="width:200px;" type="text" placeholder="System label (optional)" />
               <button id="ep-open-html-btn" type="button" class="btn-skeuo" disabled>Open HTML Report</button>
               <button id="ep-open-pdf-btn" type="button" class="btn-skeuo" disabled>Open PDF Report</button>
+              <button id="ep-open-xml-btn" type="button" class="btn-skeuo" disabled>Open XML Report</button>
+              <button id="ep-view-xml-btn" type="button" class="btn-skeuo" disabled>View XML</button>
+              <button id="ep-open-xml-file-btn" type="button" class="btn-skeuo">Open XML File…</button>
               <button id="ep-open-dir-btn" type="button" class="btn-skeuo" disabled>Open Folder</button>
             </div>
           </div>
@@ -120,6 +125,8 @@
           </div>
         </div>
 
+        <div id="ep-device-meta" class="skeuo-card card-pad mono" style="display:none; font-size:11.5px; color:var(--text-secondary);"></div>
+
         <div class="skeuo-card card-pad" style="display:flex; flex-direction:column; gap:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <span style="font-size:13.5px; font-weight:700; color:#FFFFFF;">Security Findings &amp; Proof of Concept</span>
@@ -137,6 +144,21 @@
             </div>
           </div>
         </div>
+
+        <details id="ep-not-checked-box" class="skeuo-card card-pad" style="display:none;">
+          <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:var(--text-secondary);">
+            Checks Not Completed / Admin-Restricted (<span id="ep-not-checked-count">0</span>)
+          </summary>
+          <div id="ep-not-checked" style="margin-top:10px; display:flex; flex-direction:column; gap:6px;"></div>
+        </details>
+
+        <details id="ep-xml-panel" class="skeuo-card card-pad" style="display:none;">
+          <summary style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12.5px; font-weight:700; color:var(--violet-soft);">
+            <span>XML Report Source (<span id="ep-xml-path" class="mono" style="font-size:11px; color:var(--text-secondary);">EndpointReport.xml</span>)</span>
+            <button id="ep-xml-copy-btn" type="button" class="btn-skeuo" style="padding:4px 10px; font-size:11px;">Copy XML</button>
+          </summary>
+          <pre id="ep-xml-pre" class="skeuo-well mono xml-viewer" style="margin-top:10px;"></pre>
+        </details>
 
         <details class="skeuo-card card-pad" open>
           <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:var(--violet-soft);">Live Execution Console Output</summary>
@@ -172,6 +194,31 @@
           const q = st.query.toLowerCase();
           return `${f.title} ${f.description} ${f.recommendation}`.toLowerCase().includes(q);
         });
+        const dev = res.device || {};
+        const devEl = $('ep-device-meta');
+        if (devEl) {
+          const parts = [
+            dev.hostname ? `Host: ${dev.hostname}` : '',
+            dev.ip_address && dev.ip_address !== '-' ? `IP: ${dev.ip_address}` : '',
+            dev.os ? `OS: ${dev.os}` : '',
+            dev.model ? `Model: ${dev.model}` : '',
+            dev.issues_summary ? `Summary: ${dev.issues_summary}` : '',
+          ].filter(Boolean);
+          devEl.style.display = parts.length ? 'block' : 'none';
+          devEl.textContent = parts.join('  •  ');
+        }
+        const ncItems = res.not_checked_items || [];
+        const ncBox = $('ep-not-checked-box');
+        if (ncBox && $('ep-not-checked')) {
+          ncBox.style.display = ncItems.length ? 'block' : 'none';
+          $('ep-not-checked-count').textContent = String(ncItems.length);
+          $('ep-not-checked').innerHTML = ncItems.map((it) => `
+            <div class="skeuo-well" style="padding:8px 11px; font-size:11.5px; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <strong style="color:#FFFFFF;">${esc(it.title || it.id || 'Check')}</strong>
+              <span class="mono" style="color:var(--text-muted);">${esc(it.reason || 'Skipped or requires elevated permissions')}</span>
+            </div>
+          `).join('');
+        }
         if (!findings.length) {
           box.innerHTML = `<div class="skeuo-well" style="padding:14px; font-size:12px; color:${res.ok && !(res.findings || []).length ? 'var(--pass-color)' : 'var(--text-secondary)'};">
             ${res.ok && !(res.findings || []).length ? 'All checked items passed cleanly — zero issues reported.' : 'No findings match the current filter.'}
@@ -212,6 +259,8 @@
         $('ep-cnt-not').textContent = String(res.not_checked || 0);
         $('ep-open-html-btn').disabled = !res.html_path;
         $('ep-open-pdf-btn').disabled = !res.pdf_path;
+        if ($('ep-open-xml-btn')) $('ep-open-xml-btn').disabled = !res.ok && !(res.findings || []).length;
+        if ($('ep-view-xml-btn')) $('ep-view-xml-btn').disabled = !res.ok && !(res.findings || []).length;
         $('ep-open-dir-btn').disabled = !res.report_dir;
         $('ep-tally').textContent = `${res.checks_done || 0} / ${res.checks_total || 0} checks`;
         if (res.cancelled) $('ep-status').textContent = 'Endpoint Security scan cancelled.';
@@ -277,6 +326,58 @@
         $('ep-cancel-btn').addEventListener('click', () => api() && api().ep_cancel());
         $('ep-open-html-btn').addEventListener('click', () => api() && api().ep_open_report('html'));
         $('ep-open-pdf-btn').addEventListener('click', () => api() && api().ep_open_report('pdf'));
+        if ($('ep-open-xml-btn')) $('ep-open-xml-btn').addEventListener('click', () => api() && api().ep_open_report('xml'));
+        if ($('ep-view-xml-btn')) {
+          $('ep-view-xml-btn').addEventListener('click', async () => {
+            const a = api();
+            if (!a) return;
+            const res = await a.ep_get_xml();
+            if (!res.ok) { $('ep-status').textContent = res.error || 'No XML report available yet.'; return; }
+            $('ep-xml-path').textContent = res.path || res.name || 'EndpointReport.xml';
+            $('ep-xml-pre').textContent = res.xml || '';
+            $('ep-xml-panel').style.display = 'block';
+            $('ep-xml-panel').open = true;
+          });
+        }
+        if ($('ep-open-xml-file-btn')) {
+          $('ep-open-xml-file-btn').addEventListener('click', async () => {
+            const a = api();
+            if (!a) return;
+            const res = await a.open_xml_file('');
+            if (!res.ok) { if (!res.cancelled) $('ep-status').textContent = res.error || 'Unable to open XML file.'; return; }
+            const sum = res.summary || {};
+            const cnt = sum.counts || {};
+            applyOutcome({
+              ok: true,
+              duration_s: 0,
+              good: cnt.good || 0,
+              bad: cnt.bad || (sum.findings || []).length,
+              not_checked: cnt.not_checked || (sum.not_checked_items || []).length,
+              checks_done: cnt.checks_done || cnt.checks_total || (sum.findings || []).length,
+              checks_total: cnt.checks_total || (sum.findings || []).length,
+              severity_counts: sum.severity_counts || {},
+              device: sum.device || {},
+              findings: sum.findings || [],
+              not_checked_items: sum.not_checked_items || [],
+            });
+            $('ep-status').textContent = `Loaded XML: ${res.name} (<${sum.root_tag || 'xml'}>, ${sum.node_count || 0} nodes)`;
+            $('ep-xml-path').textContent = res.path || res.name || 'Loaded XML';
+            $('ep-xml-pre').textContent = res.xml || '';
+            $('ep-xml-panel').style.display = 'block';
+            $('ep-xml-panel').open = true;
+          });
+        }
+        if ($('ep-xml-copy-btn')) {
+          $('ep-xml-copy-btn').addEventListener('click', async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const txt = $('ep-xml-pre') ? $('ep-xml-pre').textContent : '';
+            if (txt && navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(txt);
+              $('ep-status').textContent = 'XML copied to clipboard.';
+            }
+          });
+        }
         $('ep-open-dir-btn').addEventListener('click', () => api() && api().ep_open_report('folder'));
         $('ep-search').addEventListener('input', (e) => { st.query = e.target.value || ''; renderFindings(); });
         document.querySelectorAll('.ep-filter-btn').forEach((b) => {

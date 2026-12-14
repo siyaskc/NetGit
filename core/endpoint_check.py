@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime
 from html.parser import HTMLParser
@@ -274,6 +275,7 @@ class EndpointOutcome:
     not_checked: int = 0
     html_path: str = ""
     pdf_path: str = ""
+    xml_path: str = ""
     report_dir: str = ""
     severity_counts: dict[str, int] = field(default_factory=dict)
     device: dict[str, str] = field(default_factory=dict)
@@ -296,6 +298,7 @@ class EndpointOutcome:
             "not_checked": self.not_checked,
             "html_path": self.html_path,
             "pdf_path": self.pdf_path,
+            "xml_path": self.xml_path,
             "report_dir": self.report_dir,
             "severity_counts": dict(self.severity_counts),
             "device": dict(self.device),
@@ -533,20 +536,219 @@ if ($PSVersionTable.PSVersion.Major -lt 5 -and (Test-Path (Join-Path $PSScriptRo
                 duration_s=duration,
             )
 
+        xml_path = ""
+        outcome_kwargs = {
+            "ok": True,
+            "platform": osinfo.SYSTEM,
+            "checks_total": total_est,
+            "checks_done": done_checks or total_est,
+            "good": good,
+            "bad": bad,
+            "not_checked": not_checked,
+            "html_path": html_path,
+            "pdf_path": pdf_path,
+            "report_dir": str(run_dir),
+            "severity_counts": parsed.get("severity_counts", {}),
+            "device": parsed.get("device", {}),
+            "findings": parsed.get("findings", []),
+            "not_checked_items": parsed.get("not_checked_items", []),
+            "log_lines": log_lines,
+            "duration_s": duration,
+        }
+        try:
+            target_xml = Path(html_path).with_suffix(".xml") if html_path else (run_dir / "EndpointReport.xml")
+            xml_path = str(write_endpoint_xml(outcome_kwargs, target_xml))
+        except OSError:
+            xml_path = ""
+
         return EndpointOutcome(
-            ok=True,
-            checks_total=total_est,
-            checks_done=done_checks or total_est,
-            good=good,
-            bad=bad,
-            not_checked=not_checked,
-            html_path=html_path,
-            pdf_path=pdf_path,
-            report_dir=str(run_dir),
-            severity_counts=parsed.get("severity_counts", {}),
-            device=parsed.get("device", {}),
-            findings=parsed.get("findings", []),
-            not_checked_items=parsed.get("not_checked_items", []),
-            log_lines=log_lines,
-            duration_s=duration,
+            xml_path=xml_path,
+            **{k: v for k, v in outcome_kwargs.items() if k != "platform"},
         )
+
+
+_XML_DTD_RE = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+
+
+def _xml_text(elem: ET.Element, tag: str, value: Any) -> ET.Element:
+    child = ET.SubElement(elem, tag)
+    child.text = "" if value is None else str(value)
+    return child
+
+
+def render_endpoint_xml(outcome_data: dict[str, Any]) -> str:
+    """Serialize an Endpoint Security outcome dictionary into indented, standalone XML."""
+    data = outcome_data if isinstance(outcome_data, dict) else {}
+    sc = data.get("severity_counts") or {}
+    findings = list(data.get("findings") or [])
+    not_checked = list(data.get("not_checked_items") or [])
+    device = data.get("device") or {}
+
+    root = ET.Element("netgitEndpointReport", {
+        "schema": "netgit.endpoint/1",
+        "generated": datetime.now().isoformat(timespec="seconds"),
+    })
+    _xml_text(root, "platform", data.get("platform") or osinfo.SYSTEM)
+    _xml_text(root, "durationSeconds", data.get("duration_s", 0.0))
+
+    crit = sc.get("critical", sum(1 for f in findings if str(f.get("severity", "")).upper() == "CRITICAL"))
+    high = sc.get("high", sum(1 for f in findings if str(f.get("severity", "")).upper() == "HIGH"))
+    med = sc.get("medium", sum(1 for f in findings if str(f.get("severity", "")).upper() == "MEDIUM"))
+    low = sc.get("low", sum(1 for f in findings if str(f.get("severity", "")).upper() == "LOW"))
+    ET.SubElement(root, "summary", {
+        "good": str(int(data.get("good") or 0)),
+        "bad": str(int(data.get("bad") or len(findings))),
+        "notChecked": str(int(data.get("not_checked") or len(not_checked))),
+        "checksDone": str(int(data.get("checks_done") or 0)),
+        "checksTotal": str(int(data.get("checks_total") or 0)),
+        "critical": str(int(crit)),
+        "high": str(int(high)),
+        "medium": str(int(med)),
+        "low": str(int(low)),
+    })
+
+    dev_el = ET.SubElement(root, "device")
+    _xml_text(dev_el, "hostname", device.get("hostname") or "")
+    _xml_text(dev_el, "ipAddress", device.get("ip_address") or "")
+    _xml_text(dev_el, "os", device.get("os") or "")
+    if device.get("model"):
+        _xml_text(dev_el, "model", device.get("model"))
+    if device.get("issues_summary"):
+        _xml_text(dev_el, "issuesSummary", device.get("issues_summary"))
+
+    findings_el = ET.SubElement(root, "findings", {"count": str(len(findings))})
+    for idx, f in enumerate(findings, 1):
+        f_el = ET.SubElement(findings_el, "finding", {
+            "id": str(f.get("id") or f"F-{idx}"),
+            "severity": str(f.get("severity") or "INFO"),
+            "pocId": str(f.get("poc_id") or ""),
+        })
+        _xml_text(f_el, "title", f.get("title") or "")
+        _xml_text(f_el, "description", f.get("description") or "")
+        _xml_text(f_el, "recommendation", f.get("recommendation") or "")
+        if f.get("poc_text"):
+            _xml_text(f_el, "poc", f.get("poc_text"))
+
+    nc_el = ET.SubElement(root, "notCheckedItems", {"count": str(len(not_checked))})
+    for idx, item in enumerate(not_checked, 1):
+        it_el = ET.SubElement(nc_el, "item", {"id": str(item.get("id") or f"NC-{idx}")})
+        _xml_text(it_el, "title", item.get("title") or "")
+        _xml_text(it_el, "reason", item.get("reason") or "")
+
+    ET.indent(root, space="  ")
+    return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
+
+
+def write_endpoint_xml(outcome_data: dict[str, Any], dest_path: Path | None = None) -> Path:
+    """Write the Endpoint Security XML report safely and return its Path."""
+    data = outcome_data if isinstance(outcome_data, dict) else {}
+    if dest_path is None:
+        rdir = Path(str(data.get("report_dir") or _default_report_root()))
+        hpath = str(data.get("html_path") or "").strip()
+        stem = Path(hpath).stem if hpath else f"EndpointReport_{datetime.now():%Y%m%d_%H%M%S}"
+        dest = rdir / f"{stem}.xml"
+    else:
+        dest = Path(dest_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    xml_body = render_endpoint_xml(data)
+    mode = 0o666 if os.name == "nt" else 0o600
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), mode)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(xml_body.encode("utf-8"))
+    if mode == 0o600:
+        try:
+            os.chmod(dest, 0o600)
+        except OSError:
+            pass
+    return dest
+
+
+def parse_xml_preview(xml_text: str) -> dict[str, Any]:
+    """Parse an arbitrary XML document safely (rejecting DTD/ENTITY declarations) into a viewer summary."""
+    raw = xml_text or ""
+    if _XML_DTD_RE.search(raw):
+        raise ValueError("Refusing XML document containing DTD or ENTITY declarations.")
+    root = ET.fromstring(raw)
+
+    node_count = sum(1 for _ in root.iter())
+    summary: dict[str, Any] = {
+        "root_tag": root.tag,
+        "schema": root.attrib.get("schema", ""),
+        "generated": root.attrib.get("generated", ""),
+        "node_count": node_count,
+        "findings": [],
+        "not_checked_items": [],
+        "device": {},
+        "severity_counts": {},
+        "counts": {},
+    }
+
+    if root.tag == "netgitEndpointReport":
+        sum_el = root.find("summary")
+        if sum_el is not None:
+            a = sum_el.attrib
+            summary["counts"] = {
+                "good": int(a.get("good", 0) or 0),
+                "bad": int(a.get("bad", 0) or 0),
+                "not_checked": int(a.get("notChecked", 0) or 0),
+                "checks_done": int(a.get("checksDone", 0) or 0),
+                "checks_total": int(a.get("checksTotal", 0) or 0),
+            }
+            summary["severity_counts"] = {
+                "critical": int(a.get("critical", 0) or 0),
+                "high": int(a.get("high", 0) or 0),
+                "medium": int(a.get("medium", 0) or 0),
+                "low": int(a.get("low", 0) or 0),
+            }
+        dev_el = root.find("device")
+        if dev_el is not None:
+            summary["device"] = {
+                "hostname": dev_el.findtext("hostname", ""),
+                "ip_address": dev_el.findtext("ipAddress", ""),
+                "os": dev_el.findtext("os", ""),
+                "model": dev_el.findtext("model", ""),
+                "issues_summary": dev_el.findtext("issuesSummary", ""),
+            }
+        for f_el in root.findall("./findings/finding"):
+            summary["findings"].append({
+                "id": f_el.attrib.get("id", ""),
+                "severity": f_el.attrib.get("severity", "INFO"),
+                "poc_id": f_el.attrib.get("pocId", ""),
+                "title": f_el.findtext("title", ""),
+                "description": f_el.findtext("description", ""),
+                "recommendation": f_el.findtext("recommendation", ""),
+                "poc_text": f_el.findtext("poc", ""),
+            })
+        for nc_el in root.findall("./notCheckedItems/item"):
+            summary["not_checked_items"].append({
+                "id": nc_el.attrib.get("id", ""),
+                "title": nc_el.findtext("title", ""),
+                "reason": nc_el.findtext("reason", ""),
+            })
+    elif root.tag == "netgitReport":
+        sys_el = root.find("system")
+        if sys_el is not None:
+            summary["device"] = {c.tag: (c.text or "") for c in sys_el}
+        for chk_el in root.findall("./results/check"):
+            st = chk_el.attrib.get("status", "INFO")
+            summary["findings"].append({
+                "id": chk_el.attrib.get("id", ""),
+                "severity": "HIGH" if st == "FAIL" else ("MEDIUM" if st == "WARN" else "LOW"),
+                "title": f"[{chk_el.attrib.get('layer', '')}] {chk_el.findtext('title', '')}".strip(),
+                "description": chk_el.findtext("summary", ""),
+                "recommendation": chk_el.findtext("recommendation", ""),
+                "poc_text": "\n".join(d.text or "" for d in chk_el.findall("./details/detail")),
+            })
+    else:
+        for idx, child in enumerate(list(root)[:40], 1):
+            child_text = (child.text or "").strip() or ", ".join(f"{k}={v}" for k, v in child.attrib.items())
+            summary["findings"].append({
+                "id": child.attrib.get("id", f"XML-{idx}"),
+                "severity": child.attrib.get("severity", "INFO").upper(),
+                "title": f"<{child.tag}>",
+                "description": child_text[:300],
+                "recommendation": "",
+                "poc_text": "",
+            })
+
+    return summary

@@ -1,9 +1,10 @@
-"""Save scan reports as .pdf, .html, .txt or .json, optionally anonymized."""
+"""Save scan reports as .pdf, .html, .xml, .json or .txt, optionally anonymized."""
 from __future__ import annotations
 
 import json
 import os
 import textwrap
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 
@@ -103,12 +104,68 @@ def render_text(payload: dict, include_remediation: bool = True) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_xml(payload: dict, include_remediation: bool = True) -> str:
+    """Serialize a diagnostic report payload into indented standalone XML."""
+    if not include_remediation:
+        payload = strip_remediation(payload)
+    root = ET.Element("netgitReport", {
+        "schema": str(payload.get("schema") or SCHEMA),
+        "version": str(payload.get("app_version") or __version__),
+        "generated": str(payload.get("generated") or ""),
+        "durationSeconds": str(payload.get("duration_s") or 0),
+        "anonymized": "true" if payload.get("anonymized", True) else "false",
+    })
+    sys_el = ET.SubElement(root, "system")
+    for k, v in (payload.get("system") or {}).items():
+        child = ET.SubElement(sys_el, str(k))
+        child.text = ", ".join(str(x) for x in v) if isinstance(v, list) else ("" if v is None else str(v))
+    cnt_el = ET.SubElement(root, "counts")
+    for k, v in (payload.get("counts") or {}).items():
+        cnt_el.set(str(k).lower(), str(v))
+    prof_el = ET.SubElement(root, "profile")
+    for mod in (payload.get("profile") or []):
+        m_el = ET.SubElement(prof_el, "module")
+        m_el.text = str(mod)
+    analysis = payload.get("analysis")
+    if isinstance(analysis, dict):
+        an_el = ET.SubElement(root, "analysis", {"verdict": str(analysis.get("verdict") or "")})
+        s_el = ET.SubElement(an_el, "summary")
+        s_el.text = str(analysis.get("summary") or "")
+        if include_remediation and analysis.get("steps"):
+            steps_el = ET.SubElement(an_el, "steps")
+            for step in analysis["steps"]:
+                st_el = ET.SubElement(steps_el, "step")
+                st_el.text = str(step)
+    res_el = ET.SubElement(root, "results")
+    for item in (payload.get("results") or []):
+        chk_el = ET.SubElement(res_el, "check", {
+            "id": str(item.get("check_id") or ""),
+            "layer": str(item.get("layer") or ""),
+            "status": str(item.get("status") or ""),
+        })
+        for tag, key in (("title", "title"), ("summary", "summary")):
+            el = ET.SubElement(chk_el, tag)
+            el.text = str(item.get(key) or "")
+        det_el = ET.SubElement(chk_el, "details")
+        for d in (item.get("details") or []):
+            d_el = ET.SubElement(det_el, "detail")
+            d_el.text = str(d)
+        if include_remediation and item.get("recommendation"):
+            r_el = ET.SubElement(chk_el, "recommendation")
+            r_el.text = str(item["recommendation"])
+        if include_remediation and item.get("fix_command"):
+            f_el = ET.SubElement(chk_el, "fixCommand")
+            f_el.text = str(item["fix_command"])
+    ET.indent(root, space="  ")
+    return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
+
+
 def default_filename(extension: str) -> str:
     return f"netgit-report-{datetime.now():%Y%m%d-%H%M%S}.{extension}"
 
 
 def save_report(path, report, analysis=None, anonymize: bool = True, include_remediation: bool = True) -> Path:
-    """Format follows the file extension: .pdf, .html, .json, otherwise text."""
+    """Format follows the file extension: .pdf, .html, .xml, .json, otherwise text."""
     path = Path(path)
     payload = build_payload(report, analysis, anonymize, include_remediation=include_remediation)
     suffix = path.suffix.lower()
@@ -119,6 +176,8 @@ def save_report(path, report, analysis=None, anonymize: bool = True, include_rem
     if suffix in (".html", ".htm"):
         from .report_exporter import render_html
         content = render_html(payload, include_remediation=include_remediation)
+    elif suffix == ".xml":
+        content = render_xml(payload, include_remediation=include_remediation)
     elif suffix == ".json":
         content = json.dumps(payload, indent=2, ensure_ascii=False)
     else:

@@ -66,6 +66,7 @@ STATUS_LABELS = {
 DIALOG_FILTERS = {
     "pdf": ("PDF (*.pdf)",),
     "html": ("HTML (*.html)",),
+    "xml": ("XML (*.xml)",),
     "txt": ("Text (*.txt)",),
     "json": ("JSON (*.json)",),
     "csv": ("CSV (*.csv)",),
@@ -224,6 +225,7 @@ class NetGitBridge:
 
         # Diagnostic state
         self._snapshot: Snapshot | None = None
+        self._fast_context: dict[str, Any] = {}
         self._report = None
         self._analysis = None
         self._scanning = False
@@ -445,17 +447,9 @@ class NetGitBridge:
         if self._snapshot is not None:
             snap_data = _snapshot_payload(self._snapshot)
         else:
-            fast = Snapshot.fast_header_info()
-            snap_data = {
-                **fast,
-                "gateway": "",
-                "subnet": "",
-                "dns_servers": [],
-                "mtu": "",
-                "link_speed": "",
-                "wifi_signal": "",
-                "is_admin": osinfo.is_admin(),
-            }
+            snap_data = self._seed_payload()
+            with self._lock:
+                self._fast_context = dict(snap_data)
         report_data = (
             _report_bundle(self._report, self._analysis, self._snapshot)
             if self._report is not None else None
@@ -494,16 +488,45 @@ class NetGitBridge:
                 threading.Thread(target=delayed_update, daemon=True).start()
         return state
 
-    def refresh_context(self) -> dict[str, Any]:
+    @staticmethod
+    def _seed_payload() -> dict[str, Any]:
+        fast = Snapshot.fast_header_info()
+        return {
+            "hostname": fast.get("hostname", ""),
+            "os": fast.get("os", osinfo.SYSTEM),
+            "adapter": fast.get("adapter", ""),
+            "local_ip": fast.get("local_ip", ""),
+            "gateway": fast.get("gateway", ""),
+            "subnet": fast.get("subnet", ""),
+            "dns_servers": list(fast.get("dns_servers") or []),
+            "mtu": fast.get("mtu", ""),
+            "link_speed": fast.get("link_speed", ""),
+            "wifi_signal": "",
+            "is_admin": osinfo.is_admin(),
+        }
+
+    def refresh_context(self, reset: bool = False) -> dict[str, Any]:
         """Collect OS/adapter/gateway snapshot on a background thread and emit `context_updated`."""
+        if reset:
+            seed = self._seed_payload()
+            with self._lock:
+                self._snapshot = None
+                self._fast_context = dict(seed)
+            self._emit("context_updated", {"snapshot": seed, "reset": True})
+
         def work():
             snap = Snapshot.collect(self._runner)
             with self._lock:
                 self._snapshot = snap
             payload = _snapshot_payload(snap)
-            self._emit("context_updated", {"snapshot": payload})
+            self._emit("context_updated", {"snapshot": payload, "reset": False})
+
         threading.Thread(target=work, daemon=True).start()
-        return {"ok": True}
+        return {"ok": True, "reset": bool(reset)}
+
+    def refresh_from_start(self) -> dict[str, Any]:
+        """Reset cached host/IP discovery state and re-run detection from the beginning."""
+        return self.refresh_context(reset=True)
 
     def collect_context_sync(self) -> dict[str, Any]:
         snap = Snapshot.collect(self._runner)
@@ -913,7 +936,11 @@ class NetGitBridge:
             return {"ok": False, "error": "Enter a question first."}
 
         if mode == "offline":
-            ans = self._ai_offline.answer(q, self._report, self._analysis)
+            with self._lock:
+                snap = self._snapshot
+                fast_ctx = dict(self._fast_context)
+            host_ctx = _snapshot_payload(snap) if snap is not None else (fast_ctx or Snapshot.fast_header_info())
+            ans = self._ai_offline.answer(q, self._report, self._analysis, host_context=host_ctx)
             return {
                 "ok": True,
                 "mode": "offline",
@@ -1512,21 +1539,27 @@ class NetGitBridge:
     # ------------------------------------------------------------------
     # Export & Reports
     # ------------------------------------------------------------------
-    def preview_export(self, anonymize: bool = True) -> dict[str, Any]:
+    def preview_export(self, anonymize: bool = True, include_remediation: bool = True) -> dict[str, Any]:
         if self._report is None:
             return {"ok": True, "has_report": False, "text": "Run a Full 360° Scan to preview and export a report."}
-        payload = build_payload(self._report, self._analysis, anonymize=bool(anonymize))
+        payload = build_payload(
+            self._report,
+            self._analysis,
+            anonymize=bool(anonymize),
+            include_remediation=bool(include_remediation),
+        )
         return {
             "ok": True,
             "has_report": True,
             "anonymized": bool(anonymize),
-            "text": render_text(payload),
+            "include_remediation": bool(include_remediation),
+            "text": render_text(payload, include_remediation=bool(include_remediation)),
         }
 
-    def save_export(self, fmt: str, anonymize: bool = True, path: str | None = None) -> dict[str, Any]:
+    def save_export(self, fmt: str, anonymize: bool = True, path: str | None = None, include_remediation: bool = True) -> dict[str, Any]:
         from urllib.parse import quote
         ext = str(fmt or "txt").lower()
-        if ext not in ("pdf", "html", "txt", "json"):
+        if ext not in ("pdf", "html", "xml", "txt", "json"):
             return {"ok": False, "error": f"Unsupported format: {ext}"}
         if self._report is None:
             return {"ok": False, "error": "Run a Full 360° Scan before exporting."}
@@ -1535,7 +1568,13 @@ class NetGitBridge:
         dest = path or (str(self.export_dir() / fname) if browser_fallback else self._save_file_dialog(fname, ext))
         if not dest:
             return {"ok": False, "cancelled": True}
-        out = save_report(dest, self._report, self._analysis, anonymize=bool(anonymize))
+        out = save_report(
+            dest,
+            self._report,
+            self._analysis,
+            anonymize=bool(anonymize),
+            include_remediation=bool(include_remediation),
+        )
         self._last_export_path = str(out)
         res: dict[str, Any] = {"ok": True, "path": str(out), "format": ext}
         if browser_fallback:
@@ -1737,12 +1776,84 @@ class NetGitBridge:
             job.cancel()
         return {"ok": True, "cancelling": job is not None}
 
+    def _ensure_ep_xml(self) -> tuple[str, str]:
+        from core.endpoint_check import render_endpoint_xml, write_endpoint_xml
+        with self._lock:
+            res = dict(self._ep_last_outcome or {})
+        if not res:
+            return "", ""
+        xml_path = str(res.get("xml_path") or "").strip()
+        if xml_path and Path(xml_path).is_file():
+            try:
+                return xml_path, Path(xml_path).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+        xml_text = render_endpoint_xml(res)
+        if res.get("report_dir"):
+            try:
+                written = write_endpoint_xml(res)
+                xml_path = str(written)
+                with self._lock:
+                    if isinstance(self._ep_last_outcome, dict):
+                        self._ep_last_outcome["xml_path"] = xml_path
+            except OSError:
+                pass
+        return xml_path, xml_text
+
+    def ep_get_xml(self) -> dict[str, Any]:
+        if not self._ep_last_outcome:
+            return {"ok": False, "error": "Run an Endpoint Security scan first to generate XML telemetry."}
+        xml_path, xml_text = self._ensure_ep_xml()
+        return {
+            "ok": True,
+            "path": xml_path,
+            "name": Path(xml_path).name if xml_path else "EndpointReport.xml",
+            "xml": xml_text,
+        }
+
     def ep_open_report(self, kind: str = "html") -> dict[str, Any]:
+        from urllib.parse import quote
         from engine.external import open_unelevated
+        kind = str(kind or "html").lower()
+        if kind == "xml":
+            self._ensure_ep_xml()
         res = self._ep_last_outcome or {}
-        key = {"html": "html_path", "pdf": "pdf_path", "folder": "report_dir"}.get(kind, "html_path")
+        key = {"html": "html_path", "pdf": "pdf_path", "xml": "xml_path", "folder": "report_dir"}.get(kind, "html_path")
         target = str(res.get(key) or "").strip()
         if not target or not Path(target).exists():
             return {"ok": False, "error": f"No {kind.upper()} output available yet."}
+        browser_fallback = self._window is None and bool(self._browser_url)
+        if browser_fallback and kind != "folder":
+            return {
+                "ok": True,
+                "path": target,
+                "download_url": f"/_netgit/download?token={quote(self._browser_token)}&file={quote(Path(target).name)}",
+                "download_name": Path(target).name,
+            }
         open_unelevated(target)
         return {"ok": True, "path": target}
+
+    def open_xml_file(self, path: str | None = None) -> dict[str, Any]:
+        """Open a local XML report safely (rejecting DTD/ENTITY) for in-app structured inspection."""
+        import xml.etree.ElementTree as ET
+        from core.endpoint_check import parse_xml_preview
+        target = str(path or "").strip() or self._open_file_dialog("xml")
+        if not target:
+            return {"ok": False, "cancelled": True}
+        p = Path(target)
+        if not p.is_file():
+            return {"ok": False, "error": f"XML file not found: {target}"}
+        try:
+            if p.stat().st_size > 10_000_000:
+                return {"ok": False, "error": "XML file exceeds 10 MB safety limit."}
+            raw_xml = p.read_text(encoding="utf-8", errors="replace")
+            summary = parse_xml_preview(raw_xml)
+        except (OSError, ValueError, ET.ParseError) as exc:
+            return {"ok": False, "error": str(exc)}
+        return {
+            "ok": True,
+            "path": str(p),
+            "name": p.name,
+            "xml": raw_xml,
+            "summary": summary,
+        }

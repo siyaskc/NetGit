@@ -43,9 +43,10 @@ class OfflineWebAssets(unittest.TestCase):
         self.assertNotIn("M12 3v3m0 12v3", html)
         self.assertIn("--bg-shell: #141519", css)
 
-        # Bottom-navigation live assistant bot + exact greeting text
+        # Bottom-navigation live assistant bot + exact single greeting text
         self.assertIn('id="sidebar-bot-widget"', html)
-        self.assertIn("Hi, I am your assistant. I am your AI assistant.", html)
+        self.assertIn("Hi, I am your AI assistant.", html)
+        self.assertNotIn("Hi, I am your assistant. I am your AI assistant.", html)
         self.assertIn("botWaveHello", css)
         self.assertIn("sidebar-bot-widget", js)
 
@@ -80,6 +81,35 @@ class OfflineWebAssets(unittest.TestCase):
         self.assertIn(".netgit-cb:checked", css)
         self.assertIn("prefers-reduced-motion: reduce", css)
         self.assertIn("body.reduced-motion", css)
+
+    def test_v526_modals_responsive_layout_and_endpoint_xml_controls(self):
+        html = (ASSETS / "index.html").read_text(encoding="utf-8")
+        ep_html = (ASSETS / "endpoint.html").read_text(encoding="utf-8")
+        css = (ASSETS / "styles.css").read_text(encoding="utf-8")
+        js = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        for el_id in (
+            "refresh-confirm-modal", "refresh-confirm-yes", "refresh-confirm-cancel",
+            "scan-config-modal", "scan-modal-presets", "scan-modal-cats", "scan-modal-auth-cb",
+            "scan-modal-topo-cb", "scan-modal-remediation-cb", "scan-modal-start-btn",
+            "scan-opt-auto-topo", "scan-opt-remediation", "export-remediation-cb",
+            "ai-ctx-bar", "ep-main-findings", "ep-main-not-checked-box",
+            "ep-main-open-xml-btn", "ep-main-view-xml-btn", "ep-main-open-xml-file-btn",
+            "ep-main-xml-panel", "ep-main-xml-pre",
+        ):
+            self.assertIn(f'id="{el_id}"', html)
+        for ep_id in (
+            "ep-open-xml-btn", "ep-view-xml-btn", "ep-open-xml-file-btn",
+            "ep-not-checked-box", "ep-xml-panel", "ep-xml-pre",
+        ):
+            self.assertIn(f'id="{ep_id}"', ep_html)
+        self.assertIn('data-export="xml"', html)
+        self.assertIn(".netgit-cb:indeterminate", css)
+        self.assertIn("@media (max-width: 920px)", css)
+        self.assertNotIn("@media (max-width: 1180px) {\n  .ctx-strip { display: none; }", css)
+        self.assertIn("refresh_from_start", js)
+        self.assertIn("open_xml_file", js)
+        self.assertIn("cat-master-cb", js)
 
     def test_interactive_cursor_tracking_and_blinking_bot_present(self):
         html = (ASSETS / "index.html").read_text(encoding="utf-8")
@@ -407,7 +437,7 @@ class BridgeEndToEnd(unittest.TestCase):
 
         # 2. Fast header info seed (non-blocking, preserves lazy _snapshot=None)
         init = self.bridge.get_initial_state()
-        self.assertEqual(init["version"], "5.2.5")
+        self.assertEqual(init["version"], "5.2.6")
         self.assertTrue(init["snapshot"]["hostname"])
         self.assertTrue(init["endpoint_info"]["available"])
         self.assertIsNone(self.bridge._snapshot)
@@ -665,7 +695,7 @@ class LinuxWebViewEnvironment(unittest.TestCase):
         )
         with urllib.request.urlopen(req) as resp:
             rpc_data = json.loads(resp.read().decode("utf-8"))
-            self.assertEqual(rpc_data["version"], "5.2.5")
+            self.assertEqual(rpc_data["version"], "5.2.6")
 
         # Disallowed/private RPC rejected cleanly (404)
         bad_req = urllib.request.Request(
@@ -788,7 +818,7 @@ class LinuxWebViewEnvironment(unittest.TestCase):
         )
         with opener.open(cookie_rpc) as resp:
             self.assertEqual(resp.status, 200)
-            self.assertEqual(json.loads(resp.read().decode("utf-8"))["version"], "5.2.5")
+            self.assertEqual(json.loads(resp.read().decode("utf-8"))["version"], "5.2.6")
 
         # Frozen _MEIPASS bundle resolves webui/assets cleanly without 404
         meipass_dir = Path(folder.name) / "meipass_bundle"
@@ -798,6 +828,118 @@ class LinuxWebViewEnvironment(unittest.TestCase):
             shutil.copy2(ASSETS / fname, bundled_assets / fname)
         with mock.patch.object(sys, "_MEIPASS", str(meipass_dir), create=True):
             self.assertEqual(web_assets_dir(), bundled_assets.resolve())
+
+    def test_v526_fast_discovery_refresh_ai_context_and_xml_reports(self):
+        import xml.etree.ElementTree as ET
+        from core.endpoint_check import parse_xml_preview, render_endpoint_xml, write_endpoint_xml
+        from core.export import save_report
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        events = []
+        bridge = NetGitBridge(
+            runner=FakeRunner(),
+            store=c.ConfigStore(Path(folder.name) / "cfg.json", FakeProtector()),
+            automation=False,
+            engines=fake_engines(),
+            on_event=lambda ev, data: events.append((ev, data)),
+        )
+        self.addCleanup(bridge.shutdown)
+
+        # 1. AI offline answer uses immediate fast host context before a scan finishes
+        init = bridge.get_initial_state()
+        self.assertEqual(init["version"], "5.2.6")
+        self.assertIsNone(bridge._snapshot)
+        ans = bridge.ai_ask("What is my IP address and hostname?", mode="offline")
+        self.assertTrue(ans["ok"])
+        self.assertIn(init["snapshot"]["hostname"], ans["text"])
+
+        # 2. Refresh from start clears snapshot, emits immediate reset seed and background update
+        bridge._snapshot = object()
+        res_ref = bridge.refresh_from_start()
+        self.assertTrue(res_ref["ok"])
+        self.assertTrue(res_ref["reset"])
+        first_ctx = _wait_event(events, "context_updated", timeout=5.0)
+        self.assertIn("snapshot", first_ctx)
+        self.assertTrue(first_ctx["snapshot"]["hostname"])
+        # Wait briefly for background full collect to finish emitting second update
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and sum(1 for n, _ in events if n == "context_updated") < 2:
+            time.sleep(0.02)
+        self.assertGreaterEqual(sum(1 for n, _ in events if n == "context_updated"), 2)
+        self.assertIsNotNone(bridge._snapshot)
+
+        # 3. Endpoint XML report generation, viewing, opening, and XXE safety rejection
+        bridge._ep_last_outcome = {
+            "ok": True,
+            "platform": "Windows",
+            "duration_s": 1.2,
+            "good": 60,
+            "bad": 2,
+            "not_checked": 3,
+            "checks_done": 65,
+            "checks_total": 65,
+            "report_dir": folder.name,
+            "severity_counts": {"critical": 1, "high": 1, "medium": 0, "low": 0},
+            "device": {"hostname": "SEC-HOST-01", "ip_address": "10.20.30.40", "os": "Windows 11"},
+            "findings": [
+                {
+                    "id": "F-1",
+                    "severity": "CRITICAL",
+                    "title": "SMBv1 Enabled",
+                    "description": "Legacy SMBv1 protocol active.",
+                    "recommendation": "Disable SMBv1.",
+                    "poc_id": "PoC-1",
+                    "poc_text": "Get-SmbServerConfiguration -> EnableSMB1Protocol = True",
+                }
+            ],
+            "not_checked_items": [
+                {"id": "NC-1", "title": "BitLocker Status", "reason": "Requires Administrator privileges"}
+            ],
+        }
+        xml_res = bridge.ep_get_xml()
+        self.assertTrue(xml_res["ok"], xml_res)
+        self.assertTrue(Path(xml_res["path"]).is_file())
+        ET.fromstring(xml_res["xml"])
+        self.assertIn("SMBv1 Enabled", xml_res["xml"])
+        self.assertIn("BitLocker Status", xml_res["xml"])
+
+        opened = bridge.open_xml_file(xml_res["path"])
+        self.assertTrue(opened["ok"], opened)
+        self.assertEqual(opened["summary"]["root_tag"], "netgitEndpointReport")
+        self.assertEqual(opened["summary"]["findings"][0]["severity"], "CRITICAL")
+        self.assertEqual(opened["summary"]["not_checked_items"][0]["title"], "BitLocker Status")
+
+        # Browser fallback ep_open_report("xml") returns a tokenized download URL
+        bridge._browser_url = "http://127.0.0.1:59999"
+        bridge._browser_token = "tok123"
+        ep_dl = bridge.ep_open_report("xml")
+        self.assertTrue(ep_dl["ok"])
+        self.assertIn("/_netgit/download?", ep_dl["download_url"])
+
+        # Reject XML with DOCTYPE / ENTITY (XXE defense)
+        evil_xml = Path(folder.name) / "evil.xml"
+        evil_xml.write_text('<!DOCTYPE foo [<!ENTITY xxe "bad">]><root>&xxe;</root>', encoding="utf-8")
+        rejected = bridge.open_xml_file(str(evil_xml))
+        self.assertFalse(rejected["ok"])
+        self.assertIn("DTD", rejected["error"])
+        with self.assertRaises(ValueError):
+            parse_xml_preview(evil_xml.read_text(encoding="utf-8"))
+
+        # 4. Full 360 scan report XML export honors default anonymization
+        bridge._report = None
+        scan_ev = []
+        bridge._external_event_cb = lambda ev, data: scan_ev.append((ev, data))
+        scan_mods = [k for k in BY_KEY if k != "sweep"][:2]
+        res_scan = bridge.start_scan({"modules": scan_mods, "targets": {}, "sweep_authorized": False})
+        self.assertTrue(res_scan["ok"], res_scan)
+        _wait_event(scan_ev, "scan_done", timeout=15.0)
+        xml_out = Path(folder.name) / "diag.xml"
+        ex_res = bridge.save_export("xml", anonymize=True, path=str(xml_out))
+        self.assertTrue(ex_res["ok"])
+        xml_body = xml_out.read_text(encoding="utf-8")
+        self.assertIn("<netgitReport", xml_body)
+        ET.fromstring(xml_body)
 
 
 if __name__ == "__main__":

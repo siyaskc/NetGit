@@ -2,7 +2,7 @@
 ; Build with:  python build.py --installer
 
 #ifndef AppVersion
-  #define AppVersion "5.2.5"
+  #define AppVersion "5.2.6"
 #endif
 #define AppName "NetGit"
 #define AppExe "netgit.exe"
@@ -33,6 +33,7 @@ OutputDir=Output
 OutputBaseFilename=NetGit-Setup-v{#AppVersion}
 SetupIconFile=assets\netgit.ico
 UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayName={#AppName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern

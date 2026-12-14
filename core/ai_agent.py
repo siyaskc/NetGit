@@ -193,7 +193,26 @@ class OfflineAgent:
         self.platform = platform or osinfo.SYSTEM
 
     # -- public ------------------------------------------------------------------------------
-    def answer(self, question: str, report=None, analysis=None) -> Answer:
+    @staticmethod
+    def _format_host_context(host_context: dict[str, Any] | None) -> str:
+        if not isinstance(host_context, dict):
+            return ""
+        parts = []
+        if host_context.get("hostname"):
+            parts.append(f"Host: {host_context['hostname']}")
+        if host_context.get("os"):
+            parts.append(f"OS: {host_context['os']}")
+        if host_context.get("adapter"):
+            parts.append(f"Adapter: {host_context['adapter']}")
+        if host_context.get("local_ip"):
+            parts.append(f"Local IP: {host_context['local_ip']}")
+        if host_context.get("gateway"):
+            parts.append(f"Gateway: {host_context['gateway']}")
+        if host_context.get("dns_servers"):
+            parts.append(f"DNS: {', '.join(str(x) for x in host_context['dns_servers'])}")
+        return " | ".join(parts)
+
+    def answer(self, question: str, report=None, analysis=None, host_context: dict[str, Any] | None = None) -> Answer:
         question = " ".join(question.split())[:MAX_QUESTION]
         if not question:
             return Answer("Ask a question about your network, or choose one of the suggestions.")
@@ -201,6 +220,15 @@ class OfflineAgent:
         lowered = question.lower()
         if re.search(r"command|cheat ?sheet|how (do|can) i (check|test|see|show)|which command", lowered):
             return self._commands(platform)
+        ctx_line = self._format_host_context(host_context)
+        if report is None and ctx_line and re.search(
+            r"\b(my ip|local ip|ip address|hostname|host name|my host|this pc|device|adapter|interface|gateway|which network)\b",
+            lowered,
+        ):
+            return Answer(
+                f"Detected endpoint details — {ctx_line}.\n\n"
+                "Run a scan from the Dashboard or Full 360° Scan so I can analyze full diagnostics too."
+            )
         topics = self._topics(lowered)
         parts, sources = [], []
         for topic in topics[:2]:
@@ -212,9 +240,15 @@ class OfflineAgent:
         if concept and (not topics or topics[0] not in ("overview", "nextsteps")):
             parts.insert(0, concept)
         if not parts:
-            return Answer(self._fallback(report))
+            fallback = self._fallback(report)
+            if report is None and ctx_line:
+                fallback = f"Detected endpoint — {ctx_line}.\n\n{fallback}"
+            return Answer(fallback)
         if report is None and topics:
-            parts.append("Run a scan from the Dashboard so I can answer from your real results.")
+            suffix = "Run a scan from the Dashboard so I can answer from your real results."
+            if ctx_line:
+                suffix = f"Current endpoint: {ctx_line}. {suffix}"
+            parts.append(suffix)
         return Answer("\n\n".join(parts), sources=list(dict.fromkeys(sources)))
 
     # -- helpers -----------------------------------------------------------------------------
