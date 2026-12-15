@@ -36,7 +36,7 @@ def _attach_webkit_debug_hooks(window, debug_log) -> None:
 def self_test(timeout: float = 150) -> int:
     """Proves a packaged build can open its pywebview window, navigate all views, scan, and export.
 
-    Reports only through the exit code, so the elevated process writes no files.
+    Reports only through the exit code without writing user files during verification.
     """
     errors: list = []
     state: dict = {"exported": False, "nav_ok": False, "report": None, "analysis": None}
@@ -179,10 +179,11 @@ def main() -> int:
     if "-h" in args or "--help" in args:
         print(
             "NetGit desktop & CLI diagnostics\n"
-            "  netgit              Launch desktop UI (automatic browser fallback on Linux if WebKit2/Qt unavailable)\n"
-            "  netgit --cli        Launch the Linux-ready read-only terminal CLI experience\n"
-            "  netgit --browser    Launch NetGit UI directly in the default web browser\n"
-            "  netgit --self-test  Run automated window/scan/export verification and exit"
+            "  netgit                 Launch desktop UI (automatic browser fallback on Linux if WebKit2/Qt unavailable)\n"
+            "  netgit --cli           Launch the Linux-ready read-only terminal CLI experience\n"
+            "  netgit --browser       Launch NetGit UI directly in the default web browser\n"
+            "  netgit --open-endpoint Open directly on Endpoint Security view\n"
+            "  netgit --self-test     Run automated window/scan/export verification and exit"
         )
         return 0
     if "--browser" not in args:

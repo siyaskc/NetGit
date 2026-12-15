@@ -266,6 +266,7 @@ class EndpointOutcome:
     ok: bool
     cancelled: bool = False
     needs_admin: bool = False
+    posture_only: bool = False
     error: str = ""
     platform: str = osinfo.SYSTEM
     checks_total: int = 0
@@ -289,6 +290,7 @@ class EndpointOutcome:
             "ok": self.ok,
             "cancelled": self.cancelled,
             "needs_admin": self.needs_admin,
+            "posture_only": self.posture_only,
             "error": self.error,
             "platform": self.platform,
             "checks_total": self.checks_total,
@@ -752,3 +754,226 @@ def parse_xml_preview(xml_text: str) -> dict[str, Any]:
             })
 
     return summary
+
+
+@dataclass
+class PostureFinding:
+    fid: str
+    title: str
+    severity: str
+    status: str
+    description: str
+    evidence: str = ""
+
+
+def sanitize_readonly_text(text: str) -> str:
+    """Strip any stray remediation/command phrasing so posture output stays strictly read-only."""
+    clean = str(text or "")
+    clean = re.sub(
+        r"\b(?:run|execute|use|try)\s+(?:sudo\s+)?(?:ipconfig|nmcli|dhclient|systemctl|apt|winget|reboot|w32tm|"
+        r"resolvectl|chronyc|timedatectl|netsh|Test-NetConnection|Set-\w+|Start-Service|Enable-NetAdapter)[^.!?\n]*[.!?]?",
+        "",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    return " ".join(clean.split()).strip()
+
+
+def collect_local_posture(runner, snap=None) -> tuple[dict[str, str], list[PostureFinding], list[dict[str, str]]]:
+    """Run strictly read-only unprivileged local endpoint posture checks (shared across CLI and UI)."""
+    from .checks import ALL_CHECKS, Context
+    from .models import ScanOptions, Status
+    from .scanner import run_check
+    from .snapshot import Snapshot
+
+    if snap is None:
+        snap = Snapshot.collect(runner)
+
+    wanted = {"firewall", "services", "uptime", "hosts", "proxy", "vpn", "ports"}
+    ctx = Context(runner, snap, ScanOptions())
+    checks = {spec.check_id: run_check(spec, ctx) for spec in ALL_CHECKS if spec.check_id in wanted}
+    findings: list[PostureFinding] = []
+    not_checked: list[dict[str, str]] = []
+
+    def add_from_check(fid: str, title: str, res, *, crit_on_fail: bool = False):
+        if res is None or res.status is Status.SKIP:
+            not_checked.append({"id": fid, "title": title, "reason": res.summary if res else "Not evaluated"})
+            return
+        if res.status is Status.FAIL:
+            sev = "CRITICAL" if crit_on_fail else "HIGH"
+            st = "BAD"
+        elif res.status is Status.WARN:
+            sev = "MEDIUM"
+            st = "BAD"
+        elif res.status is Status.INFO:
+            sev = "LOW"
+            st = "INFO"
+        else:
+            sev = "PASS"
+            st = "GOOD"
+        ev = " | ".join(res.details[:4]) if res.details else res.summary
+        findings.append(PostureFinding(fid, title, sev, st, sanitize_readonly_text(res.summary), ev))
+
+    add_from_check("EP-FW", "Host Firewall Posture", checks.get("firewall"))
+    add_from_check("EP-SVC", "Critical Network Services", checks.get("services"))
+    add_from_check("EP-BOOT", "System Uptime & Pending Reboot", checks.get("uptime"))
+    add_from_check("EP-HOSTS", "Hosts File Integrity", checks.get("hosts"), crit_on_fail=True)
+    add_from_check("EP-PROXY", "Proxy Configuration", checks.get("proxy"))
+    add_from_check("EP-VPN", "VPN / Tunnel Interfaces", checks.get("vpn"))
+    add_from_check("EP-PORTS", "Outbound Port Policy", checks.get("ports"))
+
+    if getattr(runner, "platform", osinfo.SYSTEM) == "Linux":
+        def read_opt(path: str) -> str | None:
+            try:
+                return runner.read_text(path).strip()
+            except OSError:
+                return None
+
+        aslr = read_opt("/proc/sys/kernel/randomize_va_space")
+        if aslr is not None:
+            if aslr == "2":
+                findings.append(PostureFinding("EP-LX-01", "Kernel ASLR", "PASS", "GOOD", "Full ASLR enabled (randomize_va_space=2).", f"randomize_va_space={aslr}"))
+            elif aslr == "1":
+                findings.append(PostureFinding("EP-LX-01", "Kernel ASLR", "MEDIUM", "BAD", "Partial ASLR enabled (randomize_va_space=1).", f"randomize_va_space={aslr}"))
+            else:
+                findings.append(PostureFinding("EP-LX-01", "Kernel ASLR", "HIGH", "BAD", "ASLR is disabled (randomize_va_space=0).", f"randomize_va_space={aslr}"))
+
+        ptrace = read_opt("/proc/sys/kernel/yama/ptrace_scope")
+        if ptrace is not None:
+            if ptrace in ("1", "2", "3"):
+                findings.append(PostureFinding("EP-LX-02", "Yama Ptrace Scope", "PASS", "GOOD", f"Ptrace restricted (ptrace_scope={ptrace}).", f"ptrace_scope={ptrace}"))
+            else:
+                findings.append(PostureFinding("EP-LX-02", "Yama Ptrace Scope", "MEDIUM", "BAD", "Unrestricted ptrace scope (ptrace_scope=0).", f"ptrace_scope={ptrace}"))
+
+        passwd = read_opt("/etc/passwd")
+        if passwd is not None:
+            uid0 = []
+            for line in passwd.splitlines():
+                cols = line.split(":")
+                if len(cols) >= 3 and cols[2] == "0":
+                    uid0.append(cols[0])
+            extra_uid0 = [u for u in uid0 if u != "root"]
+            if extra_uid0:
+                findings.append(PostureFinding("EP-LX-03", "Privileged UID 0 Accounts", "CRITICAL", "BAD",
+                                               f"Non-root account(s) share UID 0: {', '.join(extra_uid0)}.",
+                                               f"UID 0 entries: {', '.join(uid0)}"))
+            elif uid0:
+                findings.append(PostureFinding("EP-LX-03", "Privileged UID 0 Accounts", "PASS", "GOOD",
+                                               "Only root holds UID 0 in /etc/passwd.", "UID 0 entries: root"))
+
+        ip_fwd = read_opt("/proc/sys/net/ipv4/ip_forward")
+        if ip_fwd is not None:
+            if ip_fwd == "0":
+                findings.append(PostureFinding("EP-LX-04", "IPv4 Packet Forwarding", "PASS", "GOOD", "IPv4 forwarding disabled (ip_forward=0).", "ip_forward=0"))
+            else:
+                findings.append(PostureFinding("EP-LX-04", "IPv4 Packet Forwarding", "MEDIUM", "BAD", "IPv4 packet forwarding is enabled (ip_forward=1).", "ip_forward=1"))
+
+    device = {
+        "hostname": snap.computer.get("hostname") or osinfo.SYSTEM,
+        "ip_address": snap.local_ip or "-",
+        "os": snap.computer.get("os") or getattr(runner, "platform", osinfo.SYSTEM),
+        "model": str(snap.computer.get("build") or "-"),
+    }
+    return device, findings, not_checked
+
+
+def run_unprivileged_posture_outcome(runner, snap=None, report_root: Path | None = None) -> EndpointOutcome:
+    """Produce a full EndpointOutcome (with HTML and XML reports) from unprivileged read-only posture checks."""
+    started = time.monotonic()
+    device, posture_items, not_checked_items = collect_local_posture(runner, snap=snap)
+    is_admin = osinfo.is_admin()
+    if is_admin is False:
+        if getattr(runner, "platform", osinfo.SYSTEM) == "Windows":
+            not_checked_items.append({
+                "id": "EP-ADMIN",
+                "title": "Full 65-Check EndpointCheck.ps1 Suite (BitLocker, LSA Protection, Audit Policies, Registry Hardening)",
+                "reason": "Requires Administrator privileges — click Restart as Administrator to run all 65 checks.",
+            })
+        else:
+            not_checked_items.append({
+                "id": "EP-ROOT",
+                "title": "Full 66-Check EndpointCheck_Linux Suite",
+                "reason": "Requires root (sudo) privileges for privileged system files.",
+            })
+
+    sev_counts = {"total_issues": 0, "critical": 0, "high": 0, "medium": 0, "low": 0}
+    good = bad = 0
+    serialized: list[dict[str, Any]] = []
+    for item in posture_items:
+        if item.status == "BAD":
+            bad += 1
+            sev_counts["total_issues"] += 1
+            k = item.severity.lower()
+            if k in sev_counts:
+                sev_counts[k] += 1
+        elif item.status == "GOOD":
+            good += 1
+        serialized.append({
+            "id": item.fid,
+            "title": item.title,
+            "severity": item.severity,
+            "status": item.status,
+            "description": item.description,
+            "recommendation": "Review flagged posture finding; run full Endpoint Security audit with Administrator rights for deep registry/policy checks." if item.status == "BAD" else "",
+            "poc_id": item.fid if item.status == "BAD" else "",
+            "poc_text": item.evidence,
+        })
+
+    run_dir = (report_root or _default_report_root()) / f"posture-{datetime.now():%Y%m%d-%H%M%S}"
+    html_path = ""
+    xml_path = ""
+    try:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        rows = "\n".join(
+            f"<tr><td>{html_mod.escape(f['id'])}</td><td>{html_mod.escape(f['severity'])}</td>"
+            f"<td>{html_mod.escape(f['title'])}</td><td>{html_mod.escape(f['description'])}</td></tr>"
+            for f in serialized
+        )
+        html_body = (
+            "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+            "<title>NetGit Unprivileged Endpoint Posture</title></head><body>"
+            f"<h1>Endpoint: {html_mod.escape(str(device.get('hostname') or ''))}</h1>"
+            f"<p>IP Address: {html_mod.escape(str(device.get('ip_address') or '-'))} | "
+            f"OS: {html_mod.escape(str(device.get('os') or ''))}</p>"
+            f"<table border='1' cellpadding='6'><thead><tr><th>ID</th><th>Severity</th><th>Check</th><th>Summary</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table></body></html>\n"
+        )
+        h_file = run_dir / "EndpointReport_Posture.html"
+        h_file.write_text(html_body, encoding="utf-8")
+        html_path = str(h_file)
+    except OSError:
+        html_path = ""
+
+    duration = round(time.monotonic() - started, 2)
+    outcome_kwargs = {
+        "ok": True,
+        "needs_admin": bool(is_admin is False),
+        "posture_only": True,
+        "platform": osinfo.SYSTEM,
+        "checks_total": len(serialized) + len(not_checked_items),
+        "checks_done": len(serialized),
+        "good": good,
+        "bad": bad,
+        "not_checked": len(not_checked_items),
+        "html_path": html_path,
+        "pdf_path": "",
+        "report_dir": str(run_dir) if run_dir.is_dir() else "",
+        "severity_counts": sev_counts,
+        "device": device,
+        "findings": serialized,
+        "not_checked_items": not_checked_items,
+        "log_lines": [
+            "Running unprivileged read-only local endpoint posture checks (asInvoker)...",
+            f"Completed {len(serialized)} posture checks: GOOD {good} | BAD {bad} | NOT CHECKED {len(not_checked_items)}",
+        ],
+        "duration_s": duration,
+    }
+    try:
+        xml_path = str(write_endpoint_xml(outcome_kwargs, run_dir / "EndpointReport_Posture.xml"))
+    except OSError:
+        xml_path = ""
+
+    return EndpointOutcome(
+        xml_path=xml_path,
+        **{k: v for k, v in outcome_kwargs.items() if k != "platform"},
+    )

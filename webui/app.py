@@ -182,6 +182,7 @@ def create_shell(
     http=None,
     engines=None,
     hidden: bool = False,
+    initial_view: str = "dashboard",
 ):
     """Create the pywebview window and wire the bridge without blocking."""
     _configure_linux_env()
@@ -195,6 +196,7 @@ def create_shell(
         http=http,
         automation=automation,
         engines=engines,
+        initial_view=initial_view,
     )
     window = webview.create_window(
         TITLE,
@@ -318,19 +320,36 @@ def _linux_fallback_errors(webview_exc: type[BaseException]) -> tuple[type[BaseE
     return tuple(errors)
 
 
+def _initial_view_from_args(args: list[str]) -> str:
+    if "--open-endpoint" in args:
+        return "endpoint"
+    if "--view" in args:
+        idx = args.index("--view")
+        if idx + 1 < len(args) and args[idx + 1]:
+            return str(args[idx + 1]).strip().lower()
+    return "dashboard"
+
+
 def main(argv=None) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
+    initial_view = _initial_view_from_args(args)
     instance.announce()
     if "--browser" not in args:
         ensure_linux_libstdcpp()
     _configure_linux_env()
 
     if "--browser" in args or os.environ.get("NETGIT_BROWSER_UI") == "1":
-        return run_browser_fallback(reason="Launching local browser UI mode (--browser).")
+        from .bridge import NetGitBridge
+        return run_browser_fallback(
+            bridge=NetGitBridge(initial_view=initial_view),
+            reason="Launching local browser UI mode (--browser).",
+        )
 
     if osinfo.IS_LINUX and not _linux_gui_available():
+        from .bridge import NetGitBridge
         return run_browser_fallback(
-            reason="Desktop WebKit2GTK / Qt bindings were not found; falling back to local browser UI."
+            bridge=NetGitBridge(initial_view=initial_view),
+            reason="Desktop WebKit2GTK / Qt bindings were not found; falling back to local browser UI.",
         )
 
     import webview
@@ -342,7 +361,7 @@ def main(argv=None) -> int:
     fallback_errors = _linux_fallback_errors(WebViewException)
     api = None
     try:
-        _, api = create_shell()
+        _, api = create_shell(initial_view=initial_view)
         gui = "gtk" if osinfo.IS_LINUX else None
         debug = bool(os.environ.get("NETGIT_DEBUG"))
         if debug:

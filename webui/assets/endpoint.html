@@ -96,6 +96,10 @@
             <span id="ep-status" style="color:var(--text-primary);">Ready. Press Run Security Audit to inspect endpoint hardening.</span>
             <span id="ep-tally" style="color:var(--violet-soft);">0 / 65 checks</span>
           </div>
+          <div id="ep-admin-banner" class="skeuo-well" style="display:none; padding:10px 12px; border-color:var(--warn-border); align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <span id="ep-admin-msg" style="font-size:12px; color:#FDE68A;">Standard User Mode: Run Security Audit executes safe read-only posture checks. For all 65 Windows hardening checks, click Restart as Administrator.</span>
+            <button id="ep-relaunch-btn" type="button" class="btn-violet" style="padding:6px 12px; font-size:11.5px;">Restart as Administrator</button>
+          </div>
         </div>
 
         <div class="ep-kpi-grid">
@@ -265,7 +269,16 @@
         $('ep-tally').textContent = `${res.checks_done || 0} / ${res.checks_total || 0} checks`;
         if (res.cancelled) $('ep-status').textContent = 'Endpoint Security scan cancelled.';
         else if (!res.ok) $('ep-status').textContent = res.error || 'Endpoint Security check could not complete.';
+        else if (res.posture_only) $('ep-status').textContent = `Read-only posture check complete (${res.duration_s || 0}s) — GOOD ${res.good}, BAD ${res.bad}, NOT CHECKED ${res.not_checked}`;
         else $('ep-status').textContent = `Completed in ${res.duration_s || 0}s — GOOD ${res.good}, BAD ${res.bad}, NOT CHECKED ${res.not_checked}`;
+        if ($('ep-admin-banner') && res.needs_admin) {
+          $('ep-admin-banner').style.display = 'flex';
+          if ($('ep-admin-msg')) {
+            $('ep-admin-msg').textContent = res.posture_only
+              ? 'Standard-user posture audit complete. Click Restart as Administrator to run the full 65-check EndpointCheck.ps1 suite.'
+              : (res.error || 'Administrator privileges are required for the full EndpointCheck suite.');
+          }
+        }
         if (Array.isArray(res.log_lines) && res.log_lines.length) {
           $('ep-log-box').textContent = res.log_lines.join('\n');
         }
@@ -278,6 +291,9 @@
         const pill = $('ep-admin-pill');
         pill.textContent = s.is_admin ? 'ADMIN / ELEVATED' : 'STANDARD USER';
         pill.className = `admin-pill ${s.is_admin ? '' : 'std'}`;
+        if ($('ep-admin-banner')) {
+          $('ep-admin-banner').style.display = s.is_admin === false ? 'flex' : 'none';
+        }
         $('ep-tally').textContent = `0 / ${s.expected_checks || 65} checks`;
         if (s.running) {
           $('ep-start-btn').disabled = true;
@@ -324,6 +340,15 @@
           if (!res.ok) $('ep-status').textContent = res.error || 'Unable to start Endpoint Security check.';
         });
         $('ep-cancel-btn').addEventListener('click', () => api() && api().ep_cancel());
+        if ($('ep-relaunch-btn')) {
+          $('ep-relaunch-btn').addEventListener('click', async () => {
+            const a = api();
+            if (!a) return;
+            const res = await a.relaunch_as_admin('endpoint');
+            if (!res.ok) $('ep-status').textContent = res.error || 'Elevation was not started.';
+            else if (res.launched) $('ep-status').textContent = 'Opening elevated NetGit session…';
+          });
+        }
         $('ep-open-html-btn').addEventListener('click', () => api() && api().ep_open_report('html'));
         $('ep-open-pdf-btn').addEventListener('click', () => api() && api().ep_open_report('pdf'));
         if ($('ep-open-xml-btn')) $('ep-open-xml-btn').addEventListener('click', () => api() && api().ep_open_report('xml'));

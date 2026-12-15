@@ -205,6 +205,7 @@ class NetGitBridge:
         nmap_finder=None,
         ws_finder=None,
         ws_lister=None,
+        initial_view: str = "dashboard",
     ):
         self._runner = runner or Runner()
         self._store = store or ConfigStore()
@@ -213,6 +214,8 @@ class NetGitBridge:
         self._engines = engines
         self._scanner = Scanner(self._runner)
         self._external_event_cb = on_event
+        iv = str(initial_view or "dashboard").strip().lower()
+        self._initial_view = iv if iv in osinfo._ALLOWED_VIEWS else "dashboard"
 
         self._window = None
         self._browser_url = ""
@@ -457,6 +460,7 @@ class NetGitBridge:
         state = {
             "app_name": __app_name__,
             "version": __version__,
+            "initial_view": self._initial_view,
             "platform": osinfo.SYSTEM,
             "is_admin": osinfo.is_admin(),
             "reduced_motion": reduced_motion_enabled(),
@@ -1127,6 +1131,10 @@ class NetGitBridge:
             with self._lock:
                 self._nmap_job = None
                 self._nmap_hosts = list(outcome.hosts)
+            needs_admin, admin_hint = self._privilege_hint(f"{outcome.error}\n{outcome.warnings}", "nmap")
+            err_msg = outcome.error
+            if admin_hint and err_msg and admin_hint not in err_msg:
+                err_msg = f"{err_msg}\n{admin_hint}"
             hosts = [
                 {
                     "address": h.address,
@@ -1153,7 +1161,9 @@ class NetGitBridge:
                 "summary": nmap.summarize(outcome.hosts) if outcome.hosts else "",
                 "command": outcome.command,
                 "duration_s": outcome.duration_s,
-                "error": outcome.error,
+                "error": err_msg,
+                "needs_admin": needs_admin,
+                "admin_hint": admin_hint,
                 "cancelled": outcome.cancelled,
                 "warnings": outcome.warnings,
             })
@@ -1221,7 +1231,15 @@ class NetGitBridge:
         try:
             items = lister(self._ws_tools)
         except Exception as exc:
-            return {"ok": False, "error": str(exc), "interfaces": []}
+            needs_admin, admin_hint = self._privilege_hint(str(exc), "wireshark")
+            msg = f"{exc}\n{admin_hint}" if admin_hint else str(exc)
+            return {
+                "ok": False,
+                "error": msg,
+                "needs_admin": needs_admin,
+                "admin_hint": admin_hint,
+                "interfaces": [],
+            }
         seen: set[tuple[str, str]] = set()
         deduped = []
         for i in items:
@@ -1310,8 +1328,12 @@ class NetGitBridge:
                     err = str(exc)
             with self._lock:
                 self._ws_job = None
+            needs_admin, admin_hint = self._privilege_hint(err, "wireshark")
+            err_msg = f"{err}\n{admin_hint}" if (admin_hint and err and admin_hint not in err) else err
             self._emit("ws_done", {
-                "error": err,
+                "error": err_msg,
+                "needs_admin": needs_admin,
+                "admin_hint": admin_hint,
                 "cancelled": job.cancelled,
                 "headline": headline_text,
                 "insights": insights,
@@ -1726,15 +1748,98 @@ class NetGitBridge:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    @staticmethod
+    def _privilege_hint(text: str, tool: str) -> tuple[bool, str]:
+        """Return (needs_admin, helpful_hint) when an unprivileged Nmap or Wireshark run hits permission walls."""
+        if osinfo.is_admin() is not False:
+            return False, ""
+        low = str(text or "").lower()
+        needles = (
+            "requires root privileges",
+            "requires administrator",
+            "requires elevation",
+            "dnet: failed to open",
+            "access is denied",
+            "permission denied",
+            "you don't have permission",
+            "administrators only",
+            "npcap",
+            "winpcap",
+            "privileged",
+        )
+        if not any(tok in low for tok in needles):
+            return False, ""
+        if tool == "nmap":
+            return True, (
+                "Administrator rights are needed for OS detection (-O) or raw packet scans. "
+                "TCP Discovery (-sn) and Service Version (-sV -F) run without admin, or click Restart as Administrator."
+            )
+        return True, (
+            "Npcap packet capture appears restricted to Administrators on this PC. "
+            "Restart NetGit as Administrator or allow non-admin capture in Npcap setup."
+        )
+
+    def _close_after_relaunch(self) -> None:
+        self.shutdown()
+        for win in (self._ep_window, self._window):
+            if win is not None:
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+
+    def relaunch_as_admin(self, target_view: str = "endpoint") -> dict[str, Any]:
+        """Prompt UAC on demand to reopen NetGit elevated, only closing current window if UAC succeeds."""
+        res = osinfo.relaunch_as_admin(target_view)
+        if res.get("ok") and res.get("launched") and (self._window is not None or self._ep_window is not None):
+            t = threading.Timer(0.18, self._close_after_relaunch)
+            t.daemon = True
+            t.start()
+        return res
+
     def ep_start(self, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        from core.endpoint_check import EndpointJob, locate_tools
+        from core.endpoint_check import EndpointJob, locate_tools, run_unprivileged_posture_outcome
         params = params or {}
         if self._ep_job is not None:
             return {"ok": False, "error": "An Endpoint Security scan is already running."}
         tools = locate_tools()
+        force_full = bool(params.get("force_full"))
+        label = str(params.get("label") or "").strip()
+
+        # When running as a standard user (asInvoker), run the safe read-only posture suite
+        # cleanly unless explicitly forced to run the admin-only full suite.
+        if osinfo.is_admin() is False and not force_full:
+            sentinel = object()
+            self._ep_job = sentinel  # type: ignore[assignment]
+            self._ep_last_progress = {
+                "done": 0,
+                "total": 7,
+                "percent": 12,
+                "current": "Running standard-user read-only Endpoint Posture audit...",
+                "line": "Running standard-user read-only Endpoint Posture audit...",
+                "elapsed_s": 0.0,
+            }
+            self._emit("ep_started", {"total": 7, "label": label, "mode": "posture"})
+
+            def work_posture():
+                try:
+                    with self._lock:
+                        snap = self._snapshot
+                    outcome = run_unprivileged_posture_outcome(self._runner, snap=snap)
+                except Exception as exc:
+                    from core.endpoint_check import EndpointOutcome
+                    outcome = EndpointOutcome(ok=False, error=str(exc))
+                payload = outcome.to_dict()
+                with self._lock:
+                    self._ep_job = None
+                    self._ep_last_outcome = payload
+                self._emit("ep_done", payload)
+
+            threading.Thread(target=work_posture, daemon=True, name="netgit-endpoint-posture").start()
+            return {"ok": True, "total": 7, "mode": "posture"}
+
         if not tools.available:
             return {"ok": False, "error": "Endpoint Security scripts are missing from tools/endpoint_check."}
-        label = str(params.get("label") or "").strip()
         job = EndpointJob(
             tools=tools,
             label=label,
@@ -1766,15 +1871,11 @@ class NetGitBridge:
         threading.Thread(target=work, daemon=True, name="netgit-endpoint-check").start()
         return {"ok": True, "total": tools.expected_checks}
 
-    def _on_ep_progress(self, progress: dict[str, Any]) -> None:
-        self._ep_last_progress = dict(progress)
-        self._emit("ep_progress", progress)
-
     def ep_cancel(self) -> dict[str, Any]:
         job = self._ep_job
-        if job is not None:
+        if job is not None and hasattr(job, "cancel"):
             job.cancel()
-        return {"ok": True, "cancelling": job is not None}
+        return {"ok": True, "cancelling": job is not None and hasattr(job, "cancel")}
 
     def _ensure_ep_xml(self) -> tuple[str, str]:
         from core.endpoint_check import render_endpoint_xml, write_endpoint_xml

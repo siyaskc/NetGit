@@ -29,7 +29,15 @@ from .cli_ui import (
 )
 from .compare import compare_reports, load_report
 from .connectors import ConnectorError, Http, collect_peers
-from .endpoint_check import EndpointJob, EndpointOutcome, locate_tools, parse_endpoint_html
+from .endpoint_check import (
+    EndpointJob,
+    EndpointOutcome,
+    PostureFinding as _PostureFinding,
+    collect_local_posture,
+    locate_tools,
+    parse_endpoint_html,
+    sanitize_readonly_text as _sanitize_readonly_text,
+)
 from .export import build_payload, default_filename, save_report, strip_remediation
 from .models import CheckResult, Layer, ScanOptions, Status
 from .netutil import is_valid_target
@@ -151,19 +159,6 @@ def _diag_severity_map(analysis_dict: dict[str, Any] | None) -> dict[str, str]:
     return mapping
 
 
-def _sanitize_readonly_text(text: str) -> str:
-    """Strip any stray remediation/command phrasing so CLI output stays strictly read-only."""
-    clean = str(text or "")
-    clean = re.sub(
-        r"\b(?:run|execute|use|try)\s+(?:sudo\s+)?(?:ipconfig|nmcli|dhclient|systemctl|apt|winget|reboot|w32tm|"
-        r"resolvectl|chronyc|timedatectl|netsh|Test-NetConnection|Set-\w+|Start-Service|Enable-NetAdapter)[^.!?\n]*[.!?]?",
-        "",
-        clean,
-        flags=re.IGNORECASE,
-    )
-    return " ".join(clean.split()).strip()
-
-
 def _parse_layers_arg(raw: str) -> list[Layer]:
     layers: list[Layer] = []
     for token in re.split(r"[\s,]+", str(raw or "").strip()):
@@ -190,16 +185,6 @@ def _parse_modules_arg(raw: str) -> list[str]:
         if key not in keys:
             keys.append(key)
     return keys
-
-
-@dataclass
-class _PostureFinding:
-    fid: str
-    title: str
-    severity: str
-    status: str
-    description: str
-    evidence: str = ""
 
 
 class CliSession:
@@ -864,96 +849,7 @@ class CliSession:
 
     def _collect_local_posture(self, snap: Snapshot) -> tuple[dict[str, str], list[_PostureFinding], list[dict[str, str]]]:
         """Strictly read-only unprivileged local endpoint posture assessment."""
-        from .checks import ALL_CHECKS, Context
-        from .scanner import run_check
-
-        wanted = {"firewall", "services", "uptime", "hosts", "proxy", "vpn", "ports"}
-        ctx = Context(self.runner, snap, ScanOptions())
-        checks = {spec.check_id: run_check(spec, ctx) for spec in ALL_CHECKS if spec.check_id in wanted}
-        findings: list[_PostureFinding] = []
-        not_checked: list[dict[str, str]] = []
-
-        def add_from_check(fid: str, title: str, res: CheckResult | None, *, crit_on_fail: bool = False):
-            if res is None or res.status is Status.SKIP:
-                not_checked.append({"title": title, "reason": res.summary if res else "Not evaluated"})
-                return
-            if res.status is Status.FAIL:
-                sev = "CRITICAL" if crit_on_fail else "HIGH"
-                st = "BAD"
-            elif res.status is Status.WARN:
-                sev = "MEDIUM"
-                st = "BAD"
-            elif res.status is Status.INFO:
-                sev = "LOW"
-                st = "INFO"
-            else:
-                sev = "PASS"
-                st = "GOOD"
-            ev = " | ".join(res.details[:4]) if res.details else res.summary
-            findings.append(_PostureFinding(fid, title, sev, st, _sanitize_readonly_text(res.summary), ev))
-
-        add_from_check("EP-FW", "Host Firewall Posture", checks.get("firewall"))
-        add_from_check("EP-SVC", "Critical Network Services", checks.get("services"))
-        add_from_check("EP-BOOT", "System Uptime & Pending Reboot", checks.get("uptime"))
-        add_from_check("EP-HOSTS", "Hosts File Integrity", checks.get("hosts"), crit_on_fail=True)
-        add_from_check("EP-PROXY", "Proxy Configuration", checks.get("proxy"))
-        add_from_check("EP-VPN", "VPN / Tunnel Interfaces", checks.get("vpn"))
-        add_from_check("EP-PORTS", "Outbound Port Policy", checks.get("ports"))
-
-        # Linux read-only kernel / account security checks
-        if getattr(self.runner, "platform", osinfo.SYSTEM) == "Linux":
-            def read_opt(path: str) -> str | None:
-                try:
-                    return self.runner.read_text(path).strip()
-                except OSError:
-                    return None
-
-            aslr = read_opt("/proc/sys/kernel/randomize_va_space")
-            if aslr is not None:
-                if aslr == "2":
-                    findings.append(_PostureFinding("EP-LX-01", "Kernel ASLR", "PASS", "GOOD", "Full ASLR enabled (randomize_va_space=2).", f"randomize_va_space={aslr}"))
-                elif aslr == "1":
-                    findings.append(_PostureFinding("EP-LX-01", "Kernel ASLR", "MEDIUM", "BAD", "Partial ASLR enabled (randomize_va_space=1).", f"randomize_va_space={aslr}"))
-                else:
-                    findings.append(_PostureFinding("EP-LX-01", "Kernel ASLR", "HIGH", "BAD", "ASLR is disabled (randomize_va_space=0).", f"randomize_va_space={aslr}"))
-
-            ptrace = read_opt("/proc/sys/kernel/yama/ptrace_scope")
-            if ptrace is not None:
-                if ptrace in ("1", "2", "3"):
-                    findings.append(_PostureFinding("EP-LX-02", "Yama Ptrace Scope", "PASS", "GOOD", f"Ptrace restricted (ptrace_scope={ptrace}).", f"ptrace_scope={ptrace}"))
-                else:
-                    findings.append(_PostureFinding("EP-LX-02", "Yama Ptrace Scope", "MEDIUM", "BAD", "Unrestricted ptrace scope (ptrace_scope=0).", f"ptrace_scope={ptrace}"))
-
-            passwd = read_opt("/etc/passwd")
-            if passwd is not None:
-                uid0 = []
-                for line in passwd.splitlines():
-                    cols = line.split(":")
-                    if len(cols) >= 3 and cols[2] == "0":
-                        uid0.append(cols[0])
-                extra_uid0 = [u for u in uid0 if u != "root"]
-                if extra_uid0:
-                    findings.append(_PostureFinding("EP-LX-03", "Privileged UID 0 Accounts", "CRITICAL", "BAD",
-                                                    f"Non-root account(s) share UID 0: {', '.join(extra_uid0)}.",
-                                                    f"UID 0 entries: {', '.join(uid0)}"))
-                elif uid0:
-                    findings.append(_PostureFinding("EP-LX-03", "Privileged UID 0 Accounts", "PASS", "GOOD",
-                                                    "Only root holds UID 0 in /etc/passwd.", "UID 0 entries: root"))
-
-            ip_fwd = read_opt("/proc/sys/net/ipv4/ip_forward")
-            if ip_fwd is not None:
-                if ip_fwd == "0":
-                    findings.append(_PostureFinding("EP-LX-04", "IPv4 Packet Forwarding", "PASS", "GOOD", "IPv4 forwarding disabled (ip_forward=0).", "ip_forward=0"))
-                else:
-                    findings.append(_PostureFinding("EP-LX-04", "IPv4 Packet Forwarding", "MEDIUM", "BAD", "IPv4 packet forwarding is enabled (ip_forward=1).", "ip_forward=1"))
-
-        device = {
-            "hostname": snap.computer.get("hostname") or osinfo.SYSTEM,
-            "ip_address": snap.local_ip or "-",
-            "os": snap.computer.get("os") or getattr(self.runner, "platform", osinfo.SYSTEM),
-            "model": snap.computer.get("build") or "-",
-        }
-        return device, findings, not_checked
+        return collect_local_posture(self.runner, snap=snap)
 
     def _render_endpoint_report(
         self,

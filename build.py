@@ -110,7 +110,7 @@ def patch_linux_spec(spec_text: str) -> str:
 def pyinstaller_args(target: str = "windows", onedir: bool = False) -> list[str]:
     sep = os.pathsep
     windows = target == "windows"
-    platform_args = (["--noconsole", "--uac-admin", "--icon", str(ICON), "--version-file", str(version_file())]
+    platform_args = (["--noconsole", "--icon", str(ICON), "--version-file", str(version_file())]
                      if windows else [])
     hidden_imports = [
         "webview", "bottle", "proxy_tools", "webui.app", "webui.paths", "webui.bridge",

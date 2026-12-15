@@ -53,7 +53,7 @@ FILTERS = {f.key: f for f in (
 
 # -- detection ---------------------------------------------------------------
 def candidate_folders() -> list[Path]:
-    """Administrator-controlled locations only: NetGit runs elevated."""
+    """Administrator-controlled locations only: safe even when NetGit is elevated."""
     if not IS_WINDOWS:
         return [Path("/usr/bin"), Path("/usr/local/bin"), Path("/snap/bin")]
     folders: list[Path] = []

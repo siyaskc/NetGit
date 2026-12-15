@@ -1334,6 +1334,19 @@
     }
   }
 
+  async function triggerAdminRelaunch(targetView) {
+    const a = api();
+    if (!a) return;
+    const res = await a.relaunch_as_admin(targetView || state.currentView || 'endpoint');
+    if (res.ok && res.already_admin) {
+      showToast('NetGit is already running with Administrator privileges.');
+    } else if (res.ok && res.launched) {
+      showToast('Opening elevated NetGit session…');
+    } else {
+      showToast(res.error || 'Elevation was not started.');
+    }
+  }
+
   function appendAiMessage(role, speaker, text, extraNote = '') {
     const log = $('ai-log');
     const msg = document.createElement('div');
@@ -1455,7 +1468,17 @@
     if (data.error && (!data.hosts || !data.hosts.length)) {
       $('nmap-status').textContent = `Nmap error: ${data.error}`;
       if (data.command && con) { con.style.display = 'block'; con.textContent = `Command: ${data.command}`; }
+      if ($('nmap-priv-banner')) {
+        const showPriv = Boolean(data.needs_admin || data.admin_hint);
+        $('nmap-priv-banner').style.display = showPriv ? 'flex' : 'none';
+        if (showPriv && $('nmap-priv-msg')) $('nmap-priv-msg').textContent = data.admin_hint || data.error;
+      }
       return;
+    }
+    if ($('nmap-priv-banner')) {
+      const showPriv = Boolean(data.needs_admin || data.admin_hint);
+      $('nmap-priv-banner').style.display = showPriv ? 'flex' : 'none';
+      if (showPriv && $('nmap-priv-msg')) $('nmap-priv-msg').textContent = data.admin_hint || '';
     }
     $('nmap-status').textContent = `${data.summary || 'Complete'} (${data.duration_s} s)`;
     const hasHosts = Boolean(data.hosts && data.hosts.length);
@@ -1560,6 +1583,11 @@
     const sel = $('ws-iface-sel');
     sel.innerHTML = '<option value="">Detecting interfaces…</option>';
     const res = await a.ws_interfaces();
+    if ($('ws-priv-banner')) {
+      const showPriv = Boolean(res.needs_admin || res.admin_hint);
+      $('ws-priv-banner').style.display = showPriv ? 'flex' : 'none';
+      if (showPriv && $('ws-priv-msg')) $('ws-priv-msg').textContent = res.admin_hint || res.error || '';
+    }
     if (!res.ok || !res.interfaces.length) {
       sel.innerHTML = `<option value="">${esc(res.error || 'No interfaces found')}</option>`;
       return;
@@ -1572,6 +1600,11 @@
     $('ws-start-btn').disabled = false;
     $('ws-stop-btn').disabled = true;
     $('ws-bar').style.width = '100%';
+    if ($('ws-priv-banner')) {
+      const showPriv = Boolean(data.needs_admin || data.admin_hint);
+      $('ws-priv-banner').style.display = showPriv ? 'flex' : 'none';
+      if (showPriv && $('ws-priv-msg')) $('ws-priv-msg').textContent = data.admin_hint || data.error || '';
+    }
     if (data.error) {
       $('ws-status').textContent = data.error;
       return;
@@ -1708,10 +1741,22 @@
     if ($('ep-main-status')) {
       if (res.cancelled) $('ep-main-status').textContent = 'Endpoint Security scan cancelled.';
       else if (!res.ok) $('ep-main-status').textContent = res.error || 'Endpoint Security scan did not finish.';
+      else if (res.posture_only) $('ep-main-status').textContent = `Read-only posture audit done (${res.duration_s || 0}s): GOOD ${res.good || 0}, BAD ${res.bad || 0}, NOT CHECKED ${res.not_checked || 0}`;
       else $('ep-main-status').textContent = `Done (${res.duration_s || 0}s): GOOD ${res.good || 0}, BAD ${res.bad || 0}, NOT CHECKED ${res.not_checked || 0}`;
     }
     if ($('ep-main-summary') && res.ok) {
-      $('ep-main-summary').textContent = `Findings: Critical ${crit} · High ${high} · Medium ${med} · Low ${low} · Reports ready (HTML / PDF / XML).`;
+      $('ep-main-summary').textContent = res.posture_only
+        ? `Standard-user read-only posture summary: Critical ${crit} · High ${high} · Medium ${med} · Low ${low} · Restart as Administrator to run all 65 EndpointCheck.ps1 checks.`
+        : `Findings: Critical ${crit} · High ${high} · Medium ${med} · Low ${low} · Reports ready (HTML / PDF / XML).`;
+    }
+    if ($('ep-main-admin-banner')) {
+      const needAdm = Boolean(res.needs_admin || (state.app && state.app.is_admin === false));
+      $('ep-main-admin-banner').style.display = needAdm ? 'flex' : 'none';
+      if (needAdm && $('ep-main-admin-msg')) {
+        $('ep-main-admin-msg').textContent = res.posture_only
+          ? 'Standard-user posture checks finished cleanly. For all 65 Windows hardening checks (EndpointCheck.ps1), click Restart as Administrator.'
+          : (res.error || 'Run in Background executes safe read-only posture checks. For all 65 Windows hardening checks, click Restart as Administrator.');
+      }
     }
 
     const dev = res.device || {};
@@ -2272,6 +2317,15 @@
         if (!res.ok) showToast(res.error || 'Could not start Endpoint Security audit.');
       });
     }
+    if ($('ep-main-relaunch-btn')) {
+      $('ep-main-relaunch-btn').addEventListener('click', () => triggerAdminRelaunch('endpoint'));
+    }
+    if ($('nmap-relaunch-btn')) {
+      $('nmap-relaunch-btn').addEventListener('click', () => triggerAdminRelaunch('nmap'));
+    }
+    if ($('ws-relaunch-btn')) {
+      $('ws-relaunch-btn').addEventListener('click', () => triggerAdminRelaunch('wireshark'));
+    }
     if ($('ep-main-cancel-btn')) {
       $('ep-main-cancel-btn').addEventListener('click', () => api() && api().ep_cancel());
     }
@@ -2750,6 +2804,9 @@
       $('ep-main-tally').textContent = `0 / ${init.endpoint_info.expected_checks || 65} checks`;
       if (init.endpoint_info.result) applyEpOutcomeMain(init.endpoint_info.result);
     }
+    if ($('ep-main-admin-banner')) {
+      $('ep-main-admin-banner').style.display = init.is_admin === false ? 'flex' : 'none';
+    }
 
     applySnapshot(init.snapshot);
     renderProfilePills();
@@ -2766,7 +2823,7 @@
       'Hi! I answer from your latest NetGit scan and built-in networking KB. Everything stays on this PC unless you explicitly enable Cloud AI.'
     );
     renderNavigation();
-    navigateTo('dashboard');
+    navigateTo(init.initial_view || 'dashboard');
     initBotAnimation();
     return true;
   }

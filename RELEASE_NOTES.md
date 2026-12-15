@@ -8,6 +8,7 @@
 - **Confirmed Refresh From the Start:** Prompts for confirmation before resetting cached discovery state and running a clean end-to-end re-detection of hostname, IP, adapter, and gateway.
 - **Windows Split-Screen & Snap Layout:** Lowers window minimum bounds and adapts the top bar, context indicators, and navigation drawer cleanly for half-screen Snap and narrow windows.
 - **Configurable Full 360° Scan Dialog & Checkboxes:** Opens a scan configuration dialog from the header `Run Full 360° Scan` action and adds category tick boxes and scan options across both the dialog and Full 360° Scan page.
+- **Standard User (`asInvoker`) Windows Launch & On-Demand UAC:** Launches cleanly without a startup UAC prompt for external users while keeping core read-only diagnostics functional, running unprivileged read-only posture checks in Endpoint Security, surfacing privilege hints for raw Nmap/Npcap actions, and providing on-demand **Restart as Administrator** elevation for full elevated audits.
 - **Detailed Endpoint Security & XML Support:** Surfaces Endpoint Security severity KPIs, Proof-of-Concept evidence, skipped check reasons, structured `.xml` report generation, and safe DTD-free local `.xml` file inspection across both views and report exports (keeping default anonymization enabled).
 
 ## NetGit 5.2.5

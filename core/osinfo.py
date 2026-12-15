@@ -58,3 +58,53 @@ def parse_os_release(text: str) -> str:
 
 def frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
+
+
+_ALLOWED_VIEWS = frozenset({
+    "dashboard", "scan", "topology", "watch", "compare",
+    "assistant", "nmap", "wireshark", "connectors", "endpoint", "export",
+})
+
+
+def relaunch_as_admin(target_view: str = "endpoint", *, shell_execute=None) -> dict:
+    """Re-launch NetGit via Windows UAC ('runas') when an operator explicitly requests elevated checks."""
+    if not IS_WINDOWS:
+        return {
+            "ok": False,
+            "error": "On Linux, relaunch from a terminal with sudo (for example: sudo ./netgit-linux-x86_64).",
+        }
+    if is_admin() is True:
+        return {"ok": True, "already_admin": True}
+
+    import subprocess
+
+    view = str(target_view or "endpoint").strip().lower()
+    if view not in _ALLOWED_VIEWS:
+        view = "endpoint"
+
+    flag_args = ["--open-endpoint"] if view == "endpoint" else ["--view", view]
+    if frozen():
+        exe = sys.executable
+        cli_args = flag_args
+        cwd = os.path.dirname(exe)
+    else:
+        exe = sys.executable
+        app_entry = str(Path(__file__).resolve().parent.parent / "app.py")
+        cli_args = [app_entry, *flag_args]
+        cwd = str(Path(__file__).resolve().parent.parent)
+
+    params = subprocess.list2cmdline(cli_args)
+    if shell_execute is None:
+        import ctypes
+        shell_execute = ctypes.windll.shell32.ShellExecuteW
+
+    try:
+        rc = int(shell_execute(None, "runas", exe, params, cwd, 1))
+    except Exception as exc:
+        return {"ok": False, "error": f"Could not request elevation: {exc}"}
+
+    if rc > 32:
+        return {"ok": True, "launched": True}
+    if rc == 5:
+        return {"ok": False, "cancelled": True, "error": "Administrator elevation was cancelled."}
+    return {"ok": False, "error": f"Windows declined elevation (code {rc})."}

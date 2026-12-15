@@ -101,8 +101,13 @@ class OfflineWebAssets(unittest.TestCase):
         for ep_id in (
             "ep-open-xml-btn", "ep-view-xml-btn", "ep-open-xml-file-btn",
             "ep-not-checked-box", "ep-xml-panel", "ep-xml-pre",
+            "ep-admin-banner", "ep-relaunch-btn",
         ):
             self.assertIn(f'id="{ep_id}"', ep_html)
+        for priv_id in ("ep-main-admin-banner", "ep-main-relaunch-btn", "nmap-priv-banner", "nmap-relaunch-btn", "ws-priv-banner", "ws-relaunch-btn"):
+            self.assertIn(f'id="{priv_id}"', html)
+        self.assertIn("relaunch_as_admin", js)
+        self.assertIn("initial_view", js)
         self.assertIn('data-export="xml"', html)
         self.assertIn(".netgit-cb:indeterminate", css)
         self.assertIn("@media (max-width: 920px)", css)
@@ -940,6 +945,85 @@ class LinuxWebViewEnvironment(unittest.TestCase):
         xml_body = xml_out.read_text(encoding="utf-8")
         self.assertIn("<netgitReport", xml_body)
         ET.fromstring(xml_body)
+
+    def test_as_invoker_posture_relaunch_and_tool_privilege_hints(self):
+        from unittest import mock
+        from core import osinfo
+        import webui.app as wapp
+
+        # 1. Argument parsing for initial view after on-demand UAC relaunch
+        self.assertEqual(wapp._initial_view_from_args([]), "dashboard")
+        self.assertEqual(wapp._initial_view_from_args(["--open-endpoint"]), "endpoint")
+        self.assertEqual(wapp._initial_view_from_args(["--view", "nmap"]), "nmap")
+
+        # 2. On-demand Windows relaunch_as_admin helper (ShellExecuteW 'runas')
+        calls = []
+
+        def fake_shell_ok(hwnd, verb, exe, params, cwd, show):
+            calls.append((verb, exe, params, cwd, show))
+            return 42
+
+        with mock.patch.object(osinfo, "IS_WINDOWS", True), \
+             mock.patch.object(osinfo, "is_admin", return_value=False), \
+             mock.patch.object(osinfo, "frozen", return_value=True):
+            ok_res = osinfo.relaunch_as_admin("endpoint", shell_execute=fake_shell_ok)
+            self.assertTrue(ok_res["ok"])
+            self.assertTrue(ok_res["launched"])
+            self.assertEqual(calls[-1][0], "runas")
+            self.assertIn("--open-endpoint", calls[-1][2])
+
+            cancel_res = osinfo.relaunch_as_admin("nmap", shell_execute=lambda *a: 5)
+            self.assertFalse(cancel_res["ok"])
+            self.assertTrue(cancel_res["cancelled"])
+
+            already_res = None
+            with mock.patch.object(osinfo, "is_admin", return_value=True):
+                already_res = osinfo.relaunch_as_admin("endpoint", shell_execute=fake_shell_ok)
+            self.assertTrue(already_res["already_admin"])
+
+        with mock.patch.object(osinfo, "IS_WINDOWS", False):
+            lin_res = osinfo.relaunch_as_admin("endpoint")
+            self.assertFalse(lin_res["ok"])
+            self.assertIn("sudo", lin_res["error"].lower())
+
+        # 3. Standard-user Endpoint Security runs unprivileged read-only posture checks cleanly
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        events = []
+        bridge = NetGitBridge(
+            runner=FakeRunner(),
+            store=c.ConfigStore(Path(folder.name) / "cfg.json", FakeProtector()),
+            automation=False,
+            initial_view="endpoint",
+            on_event=lambda ev, data: events.append((ev, data)),
+        )
+        self.addCleanup(bridge.shutdown)
+        self.assertEqual(bridge.get_initial_state()["initial_view"], "endpoint")
+
+        with mock.patch("core.osinfo.is_admin", return_value=False):
+            ep_res = bridge.ep_start({"label": "StdUserTest"})
+            self.assertTrue(ep_res["ok"], ep_res)
+            self.assertEqual(ep_res.get("mode"), "posture")
+            done = _wait_event(events, "ep_done", timeout=10.0)
+            self.assertTrue(done["ok"], done)
+            self.assertTrue(done["posture_only"])
+            self.assertTrue(done["needs_admin"])
+            self.assertGreater(len(done["findings"]), 0)
+            self.assertTrue(any("EP-ADMIN" == item.get("id") or "root" in item.get("id", "").lower() for item in done["not_checked_items"]))
+            self.assertTrue(done.get("xml_path") and Path(done["xml_path"]).is_file())
+            self.assertTrue(done.get("html_path") and Path(done["html_path"]).is_file())
+
+            # Tool privilege hints when Nmap / Wireshark hit permission errors as standard user
+            need_n, hint_n = bridge._privilege_hint("TCP/IP fingerprinting (requires root privileges).", "nmap")
+            self.assertTrue(need_n)
+            self.assertIn("Administrator", hint_n)
+
+            need_w, hint_w = bridge._privilege_hint("The capture session could not be initiated (Access is denied; Npcap).", "wireshark")
+            self.assertTrue(need_w)
+            self.assertIn("Npcap", hint_w)
+
+        with mock.patch("core.osinfo.is_admin", return_value=True):
+            self.assertEqual(bridge._privilege_hint("requires root privileges", "nmap"), (False, ""))
 
 
 if __name__ == "__main__":

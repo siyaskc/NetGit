@@ -12,8 +12,9 @@ ROOT = Path(__file__).resolve().parent.parent
 class Packaging(unittest.TestCase):
     def test_pyinstaller_flags(self):
         args = build.pyinstaller_args()
-        for flag in ("--onefile", "--noconsole", "--uac-admin", "--icon"):
+        for flag in ("--onefile", "--noconsole", "--icon"):
             self.assertIn(flag, args)
+        self.assertNotIn("--uac-admin", args)
         self.assertNotIn("--collect-all", args)
         self.assertIn("--onedir", build.pyinstaller_args(onedir=True))
         self.assertTrue(any("webui" in a for a in args if "assets" in a))
@@ -24,6 +25,8 @@ class Packaging(unittest.TestCase):
         script = (ROOT / "installer.iss").read_text(encoding="utf-8")
         self.assertIn("LicenseFile=LICENSE_AND_PRIVACY.txt", script)
         self.assertIn(f'#define AppVersion "{__version__}"', script)
+        self.assertIn("PrivilegesRequired=admin", script)
+        self.assertIn("runasoriginaluser", script)
         self.assertIn("UninstallDisplayName={#AppName}", script)
         for name in ("{group}", "{autodesktop}", "OutputBaseFilename=NetGit-Setup-v{#AppVersion}"):
             self.assertIn(name, script)
@@ -66,7 +69,7 @@ class Packaging(unittest.TestCase):
         self.assertIn("webview.platforms.gtk", hidden)
         data_args = [args[i + 1] for i, a in enumerate(args) if a == "--add-data"]
         self.assertTrue(any("endpoint_check" in d for d in data_args))
-        self.assertIn("--uac-admin", build.pyinstaller_args("windows"))
+        self.assertNotIn("--uac-admin", build.pyinstaller_args("windows"))
 
     def test_linux_spec_excludes_host_cxx_runtime_libraries(self):
         sample_entries = [

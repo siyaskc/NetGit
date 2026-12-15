@@ -53,7 +53,7 @@ PROFILES = {p.key: p for p in (
 
 
 def candidate_paths() -> list[Path]:
-    """Only administrator-controlled locations: NetGit runs elevated, so PATH is not trusted."""
+    """Only administrator-controlled locations: safe even when NetGit is elevated, so PATH is not trusted."""
     if not IS_WINDOWS:
         return [Path("/usr/bin/nmap"), Path("/usr/local/bin/nmap"), Path("/snap/bin/nmap")]
     found: list[Path] = []
