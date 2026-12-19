@@ -1,4 +1,5 @@
 """Pywebview UI assets, reduced-motion, interactive bot & NetGitBridge end-to-end backend tests."""
+import json
 import os
 import re
 import tempfile
@@ -442,7 +443,7 @@ class BridgeEndToEnd(unittest.TestCase):
 
         # 2. Fast header info seed (non-blocking, preserves lazy _snapshot=None)
         init = self.bridge.get_initial_state()
-        self.assertEqual(init["version"], "5.2.6")
+        self.assertEqual(init["version"], "5.2.7")
         self.assertTrue(init["snapshot"]["hostname"])
         self.assertTrue(init["endpoint_info"]["available"])
         self.assertIsNone(self.bridge._snapshot)
@@ -700,7 +701,7 @@ class LinuxWebViewEnvironment(unittest.TestCase):
         )
         with urllib.request.urlopen(req) as resp:
             rpc_data = json.loads(resp.read().decode("utf-8"))
-            self.assertEqual(rpc_data["version"], "5.2.6")
+            self.assertEqual(rpc_data["version"], "5.2.7")
 
         # Disallowed/private RPC rejected cleanly (404)
         bad_req = urllib.request.Request(
@@ -823,7 +824,45 @@ class LinuxWebViewEnvironment(unittest.TestCase):
         )
         with opener.open(cookie_rpc) as resp:
             self.assertEqual(resp.status, 200)
-            self.assertEqual(json.loads(resp.read().decode("utf-8"))["version"], "5.2.6")
+            self.assertEqual(json.loads(resp.read().decode("utf-8"))["version"], "5.2.7")
+
+        # Linux localhost Host-header & core v5.2.7 RPC parity over loopback HTTP
+        import http.client
+        from urllib.parse import urlparse
+        parsed = urlparse(server.base_url)
+        conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=5)
+        try:
+            conn.request(
+                "POST",
+                "/_netgit/api/get_initial_state",
+                body=json.dumps({"args": []}).encode("utf-8"),
+                headers={
+                    "Host": f"localhost:{parsed.port}",
+                    "X-NetGit-Token": server.token,
+                    "Content-Type": "application/json",
+                },
+            )
+            loc_resp = conn.getresponse()
+            self.assertEqual(loc_resp.status, 200)
+            self.assertEqual(json.loads(loc_resp.read().decode("utf-8"))["version"], "5.2.7")
+        finally:
+            conn.close()
+
+        for fn, args, check in (
+            ("get_topology", [False, False, True], lambda d: self.assertTrue(d.get("ok") and d["topology"].get("neighbors"))),
+            ("set_language", ["ml"], lambda d: self.assertEqual(d.get("language"), "ml")),
+            ("prepare_it_ticket", ["en"], lambda d: self.assertTrue(d.get("ok") and d.get("text"))),
+            ("ai_ask", ["Summarize topology peers", "offline", "ml"], lambda d: self.assertTrue(d.get("ok") and d.get("text"))),
+        ):
+            rpc = urllib.request.Request(
+                f"{server.base_url}/_netgit/api/{fn}",
+                data=json.dumps({"args": args}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with opener.open(rpc) as resp:
+                self.assertEqual(resp.status, 200)
+                check(json.loads(resp.read().decode("utf-8")))
 
         # Frozen _MEIPASS bundle resolves webui/assets cleanly without 404
         meipass_dir = Path(folder.name) / "meipass_bundle"
@@ -853,7 +892,7 @@ class LinuxWebViewEnvironment(unittest.TestCase):
 
         # 1. AI offline answer uses immediate fast host context before a scan finishes
         init = bridge.get_initial_state()
-        self.assertEqual(init["version"], "5.2.6")
+        self.assertEqual(init["version"], "5.2.7")
         self.assertIsNone(bridge._snapshot)
         ans = bridge.ai_ask("What is my IP address and hostname?", mode="offline")
         self.assertTrue(ans["ok"])
@@ -1024,6 +1063,73 @@ class LinuxWebViewEnvironment(unittest.TestCase):
 
         with mock.patch("core.osinfo.is_admin", return_value=True):
             self.assertEqual(bridge._privilege_hint("requires root privileges", "nmap"), (False, ""))
+
+    def test_v527_topology_netdiscover_startup_modules_and_bilingual_ai(self):
+        html = (ASSETS / "index.html").read_text(encoding="utf-8")
+        css = (ASSETS / "styles.css").read_text(encoding="utf-8")
+        js = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        # 1. Bundled UI contains v5.2.7 immediate Dashboard modules, IT Support ticket triggers,
+        #    self-device topology highlight, and EN/Malayalam language switcher without external URLs.
+        for el_id in (
+            "dash-modules-panel", "dash-modules-grid", "dash-mod-counter",
+            "dash-run-selected-btn", "dash-ticket-btn", "scan-ticket-btn",
+            "lang-switcher", "ai-lang-switcher", "topo-discovery-source",
+        ):
+            self.assertIn(f'id="{el_id}"', html)
+        self.assertIn("v5.2.7", html)
+        for token in ("topo-node-self", "topo-self-row", "badge-self", "mod-card-it", "ai-typing-dots"):
+            self.assertIn(token, css)
+        for token in ("renderModuleCardsInto", "applyLanguage", "prepareItTicket", "formatAiBodyHtml", "THIS DEVICE", "5.2.7"):
+            self.assertIn(token, js)
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        bridge = NetGitBridge(
+            runner=FakeRunner(),
+            store=c.ConfigStore(Path(folder.name) / "cfg.json", FakeProtector()),
+            automation=False,
+            engines=fake_engines(),
+        )
+        self.addCleanup(bridge.shutdown)
+
+        # 2. Startup exposes all 4 module categories (11 checks/modules) & quick actions immediately
+        init = bridge.get_initial_state()
+        self.assertEqual(init["version"], "5.2.7")
+        self.assertEqual(init["language"], "en")
+        self.assertEqual(init["groups"], list(GROUPS))
+        self.assertEqual(len(init["modules"]), len(BY_KEY))
+        self.assertGreaterEqual(len(init["ai"]["quick_actions"]["en"]), 4)
+        self.assertGreaterEqual(len(init["ai"]["quick_actions"]["ml"]), 4)
+
+        # 3. Topology discovers peers, marks "This Device" prominently, resolves hostnames, and masks on anonymize=True
+        topo_open = bridge.get_topology(anonymize=False, discover=True)
+        self.assertTrue(topo_open["ok"], topo_open)
+        neighbors = topo_open["topology"]["neighbors"]
+        self.assertTrue(any(n.get("is_self") for n in neighbors))
+        self.assertTrue(any(n.get("hostname") for n in neighbors))
+        self.assertTrue(topo_open["topology"].get("discovery_source"))
+
+        topo_masked = bridge.get_topology(anonymize=True, discover=False)
+        self.assertTrue(topo_masked["ok"])
+        masked_text = json.dumps(topo_masked["topology"])
+        self.assertNotIn("gw-office.corp.example.in", masked_text)
+
+        # 4. Bilingual AI switcher (English / Malayalam with safe fallback) & IT Support Ticket summary
+        ml_set = bridge.set_language("ml")
+        self.assertTrue(ml_set["ok"])
+        self.assertEqual(ml_set["language"], "ml")
+        ans_ml = bridge.ai_ask("Summarize topology devices", mode="offline", lang="ml")
+        self.assertTrue(ans_ml["ok"])
+        self.assertEqual(ans_ml["language"], "ml")
+        self.assertTrue(any("\u0d00" <= ch <= "\u0d7f" for ch in ans_ml["text"]))
+
+        fallback_set = bridge.set_language("xx-invalid")
+        self.assertEqual(fallback_set["language"], "en")
+
+        ticket = bridge.prepare_it_ticket("en")
+        self.assertTrue(ticket["ok"])
+        self.assertTrue(ticket["text"])
 
 
 if __name__ == "__main__":

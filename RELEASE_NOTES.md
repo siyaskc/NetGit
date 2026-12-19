@@ -1,3 +1,14 @@
+## NetGit 5.2.7
+
+**`netdiscover`-driven topology with resolved peer hostnames and prominent local-device highlight, immediate startup scan module and IT Support visibility, interactive bilingual AI Assistant, and Linux `localhost` browser parity.**
+
+### What's new in 5.2.7
+
+- **Topology Hostname Discovery & Self-Device Highlight:** Runs read-only `netdiscover` subnet discovery when available on Linux with seamless fallback to `ip neigh`, `Get-NetNeighbor`, and built-in sweep data; resolves hostnames for discovered peers while honoring Privacy Guard anonymization; and highlights the current machine (`This Device`) prominently in the topology graph and summary rows.
+- **Immediate Startup Modules & IT Support Visibility:** Keeps all four scan categories (`IT Support`, `Networking`, `Topology`, `Security` across all 11 modules) expanded and synchronized right on Dashboard and Full 360° Scan so IT Support checks and one-click ticket summaries are immediately accessible.
+- **Interactive Bilingual AI Assistant (`EN` / `മലയാളം`):** Feeds live host telemetry, scan status, endpoint posture, and topology peer count into clickable quick-action prompts (`IT Support Ticket Summary`, `Topology Peers`, `Endpoint Security Posture`, diagnosis, and top issues) with responsive English and Malayalam output and stepped thinking feedback.
+- **Linux `localhost` Browser Parity:** Ensures loopback browser sessions serve all v5.2.7 startup discovery, module selection, topology discovery, bilingual AI actions, and Endpoint Security posture/XML controls smoothly without a native WebView runtime.
+
 ## NetGit 5.2.6
 
 **Faster initial host/IP discovery, confirmed full re-discovery, Windows split-screen snap support, configurable Full 360° Scan checkboxes, and detailed Endpoint Security & XML report inspection.**
@@ -135,7 +146,7 @@ anywhere unless you opt in.
 
 | File | For |
 |---|---|
-| `NetGit-Setup-v5.2.6.exe` | Windows installer (upgrades earlier versions in place) |
+| `NetGit-Setup-v5.2.7.exe` | Windows installer (upgrades earlier versions in place) |
 | `netgit.exe` | Windows portable |
 | `netgit-linux-x86_64` | Linux x86-64 (`chmod +x`, then run; `sudo` for the privileged checks) |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |

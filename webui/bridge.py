@@ -42,7 +42,7 @@ from core.runner import Runner
 from core.scanner import Scanner
 from core.snapshot import Snapshot
 from core.summary import domain_scores as _domain_scores, metrics as summary_metrics
-from core.topology import TopologyData, extract_topology, format_topology_text
+from core.topology import TopologyData, discover_peers, extract_topology, format_topology_text
 from core.updater import (
     Update,
     check_for_update,
@@ -121,6 +121,10 @@ def _serialize_topology(data: TopologyData) -> dict[str, Any]:
                 "state": n.state,
                 "role": n.role,
                 "device_kind": getattr(n, "device_kind", "endpoint"),
+                "hostname": getattr(n, "hostname", ""),
+                "vendor": getattr(n, "vendor", ""),
+                "is_self": bool(getattr(n, "is_self", False)),
+                "source": getattr(n, "source", ""),
             }
             for n in data.neighbors
         ],
@@ -128,6 +132,8 @@ def _serialize_topology(data: TopologyData) -> dict[str, Any]:
         "internet_ok": data.internet_ok,
         "anonymized": data.anonymized,
         "device_info": dict(getattr(data, "device_info", None) or {}),
+        "discovery_source": getattr(data, "discovery_source", "neighbor_cache"),
+        "self_mac": getattr(data, "self_mac", ""),
         "text": format_topology_text(data),
     }
 
@@ -234,6 +240,9 @@ class NetGitBridge:
         self._scanning = False
         self._scan_started = 0.0
         self._last_export_path: str = ""
+        self._last_topo_peers: list[dict[str, Any]] | None = None
+        self._last_topo_source: str = ""
+        self._language: str = "en"
 
         # Background / tool state
         self._checking_updates = False
@@ -421,6 +430,7 @@ class NetGitBridge:
             "privacy_notice": ai.PRIVACY_NOTICE,
             "providers": ai.PROVIDERS,
             "suggestions": list(ai.SUGGESTIONS),
+            "quick_actions": ai.QUICK_ACTIONS,
             "settings": {
                 "ai_cloud": bool(self._store.setting("ai_cloud")),
                 "ai_notice_ack": bool(self._store.setting("ai_notice_ack")),
@@ -461,6 +471,7 @@ class NetGitBridge:
             "app_name": __app_name__,
             "version": __version__,
             "initial_view": self._initial_view,
+            "language": self._language,
             "platform": osinfo.SYSTEM,
             "is_admin": osinfo.is_admin(),
             "reduced_motion": reduced_motion_enabled(),
@@ -515,6 +526,8 @@ class NetGitBridge:
             seed = self._seed_payload()
             with self._lock:
                 self._snapshot = None
+                self._last_topo_peers = None
+                self._last_topo_source = ""
                 self._fast_context = dict(seed)
             self._emit("context_updated", {"snapshot": seed, "reset": True})
 
@@ -693,13 +706,45 @@ class NetGitBridge:
     # ------------------------------------------------------------------
     # Topology
     # ------------------------------------------------------------------
-    def get_topology(self, anonymize: bool = False, refresh_snapshot: bool = False) -> dict[str, Any]:
+    def get_topology(
+        self,
+        anonymize: bool = False,
+        refresh_snapshot: bool = False,
+        discover: bool | None = None,
+    ) -> dict[str, Any]:
         snap = self._snapshot
         if refresh_snapshot or snap is None:
             snap = Snapshot.collect(self._runner)
             with self._lock:
                 self._snapshot = snap
-        data = extract_topology(self._report, snap, anonymize=bool(anonymize))
+        has_report_topo = bool(self._report is not None and self._report.get("topology_map"))
+        should_discover = bool(discover) if discover is not None else (
+            bool(refresh_snapshot) or (not has_report_topo and self._last_topo_peers is None)
+        )
+        if should_discover:
+            peers, src = discover_peers(self._runner, snap, use_netdiscover=True, resolve_names=True)
+            with self._lock:
+                self._last_topo_peers = peers
+                self._last_topo_source = src
+        with self._lock:
+            cached_peers = list(self._last_topo_peers) if self._last_topo_peers is not None and not has_report_topo else None
+            cached_src = self._last_topo_source if cached_peers is not None else ""
+        if refresh_snapshot and has_report_topo:
+            # Explicit Refresh Neighbors merges fresh discovery even when an older report exists
+            peers, src = discover_peers(self._runner, snap, use_netdiscover=True, resolve_names=True)
+            with self._lock:
+                self._last_topo_peers = peers
+                self._last_topo_source = src
+            cached_peers = peers
+            cached_src = src
+
+        data = extract_topology(
+            self._report,
+            snap,
+            anonymize=bool(anonymize),
+            discovered_peers=cached_peers,
+            discovery_source=cached_src,
+        )
         payload = _serialize_topology(data)
         mtu_res = self._report.get("mtu") if self._report else None
         payload["mtu_summary"] = mtu_res.summary if mtu_res else ""
@@ -933,18 +978,54 @@ class NetGitBridge:
         reason = self._ai_cloud.not_ready()
         return {"ok": not bool(reason), "error": reason or ""}
 
-    def ai_ask(self, question: str, mode: str = "offline") -> dict[str, Any]:
+    def set_language(self, lang: str = "en") -> dict[str, Any]:
+        self._language = "ml" if str(lang or "en").strip().lower().startswith("ml") else "en"
+        return {"ok": True, "language": self._language}
+
+    def _rich_host_context(self) -> dict[str, Any]:
+        with self._lock:
+            snap = self._snapshot
+            fast_ctx = dict(self._fast_context)
+            peers = list(self._last_topo_peers or [])
+            topo_src = self._last_topo_source
+            ep = dict(self._ep_last_outcome or {}) if self._ep_last_outcome else None
+        host_ctx = _snapshot_payload(snap) if snap is not None else (fast_ctx or Snapshot.fast_header_info())
+        if not peers and self._report is not None:
+            tmap = self._report.get("topology_map")
+            if tmap and isinstance(tmap.facts, dict):
+                peers = list(tmap.facts.get("neighbors") or [])
+                topo_src = str(tmap.facts.get("discovery_source") or topo_src)
+        if peers:
+            host_ctx["topology_count"] = len(peers)
+            host_ctx["topology_peers"] = peers[:15]
+            host_ctx["topology_source"] = topo_src
+        if ep and ep.get("ok"):
+            sc = ep.get("severity_counts") or {}
+            host_ctx["endpoint_summary"] = (
+                f"GOOD {ep.get('good', 0)}, BAD {ep.get('bad', 0)}, NOT CHECKED {ep.get('not_checked', 0)} "
+                f"(Critical {sc.get('critical', 0)}, High {sc.get('high', 0)}, Medium {sc.get('medium', 0)})"
+            )
+        return host_ctx
+
+    def prepare_it_ticket(self, lang: str | None = None) -> dict[str, Any]:
+        self._ensure_ai()
+        use_lang = lang or self._language
+        ctx = self._rich_host_context()
+        ans = self._ai_offline._ticket_summary_answer(
+            self._report, self._analysis, ctx, self._runner.platform, lang=("ml" if str(use_lang).lower().startswith("ml") else "en")
+        )
+        return {"ok": True, "text": ans.text, "sources": list(ans.sources)}
+
+    def ai_ask(self, question: str, mode: str = "offline", lang: str | None = None) -> dict[str, Any]:
         ai = self._ensure_ai()
         q = (question or "").strip()
+        use_lang = lang or self._language
         if not q:
             return {"ok": False, "error": "Enter a question first."}
 
         if mode == "offline":
-            with self._lock:
-                snap = self._snapshot
-                fast_ctx = dict(self._fast_context)
-            host_ctx = _snapshot_payload(snap) if snap is not None else (fast_ctx or Snapshot.fast_header_info())
-            ans = self._ai_offline.answer(q, self._report, self._analysis, host_context=host_ctx)
+            host_ctx = self._rich_host_context()
+            ans = self._ai_offline.answer(q, self._report, self._analysis, host_context=host_ctx, lang=use_lang)
             return {
                 "ok": True,
                 "mode": "offline",
@@ -952,6 +1033,7 @@ class NetGitBridge:
                 "text": ans.text,
                 "sources": list(ans.sources),
                 "redactions": "",
+                "language": use_lang,
             }
 
         reason = self._ai_cloud.not_ready()

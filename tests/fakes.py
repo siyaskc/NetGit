@@ -46,6 +46,7 @@ class FakeRunner(Runner):
         self.reboot = {"uptime_hours": 30.5, "servicing": False, "windows_update": False,
                        "computer_rename": False, "file_renames": 0, "driver_renames": 0,
                        "network_devices": [], "devices_checked": True, "tcpip_events": 0}
+        self.hostnames: dict[str, str] = {"192.168.10.1": "gw-office.corp.example.in"}
         self.commands: list = []
 
     def run(self, args, timeout=20, encoding=None):
@@ -101,6 +102,9 @@ class FakeRunner(Runner):
 
     def resolve(self, name):
         return (["23.1.2.3"], "") if self.system_dns else ([], "failed")
+
+    def reverse_name(self, ip: str) -> str:
+        return str(self.hostnames.get(ip, ""))
 
     def read_text(self, path):
         return self.hosts_text
@@ -258,6 +262,9 @@ class FakeLinuxRunner(Runner):
 
     def resolve(self, name):
         return (["23.1.2.3"], "") if self.system_dns else ([], "failed")
+
+    def reverse_name(self, ip: str) -> str:
+        return str(self.hostnames.get(ip, ""))
 
     def dns_query(self, server, name, timeout=2.5):
         from core.dnswire import Reply

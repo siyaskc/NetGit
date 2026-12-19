@@ -201,6 +201,38 @@ class Offline(unittest.TestCase):
         finally:
             socket.socket = real
 
+    def test_bilingual_quick_actions_topology_and_it_ticket(self):
+        self.assertIn("en", ai.QUICK_ACTIONS)
+        self.assertIn("ml", ai.QUICK_ACTIONS)
+        self.assertGreaterEqual(len(ai.QUICK_ACTIONS["en"]), 4)
+        self.assertGreaterEqual(len(ai.QUICK_ACTIONS["ml"]), 4)
+
+        report, analysis = dns_broken_windows()
+        agent = ai.OfflineAgent()
+        ctx = {
+            "hostname": "ACC-PC-07",
+            "os": "Windows 11",
+            "adapter": "Wi-Fi",
+            "local_ip": "192.168.10.57",
+            "gateway": "192.168.10.1",
+            "topology_count": 4,
+            "endpoint_summary": {"posture": "WARN", "critical": 0, "high": 2},
+        }
+        ticket = agent.answer("Prepare an IT Support ticket summary", report, analysis, host_context=ctx, lang="en")
+        self.assertTrue(ticket.text)
+        self.assertNotIn("ACC-PC-07", ticket.text)
+        self.assertNotIn("192.168.10.57", ticket.text)
+
+        topo_ans = agent.answer("Summarize discovered topology devices", report, analysis, host_context=ctx, lang="en")
+        self.assertIn("4", topo_ans.text)
+
+        ml_ctx_ans = agent.answer("What is my IP address and hostname?", None, None, host_context=ctx, lang="ml")
+        self.assertIn("192.168.10.57", ml_ctx_ans.text)
+        self.assertTrue(any("\u0d00" <= ch <= "\u0d7f" for ch in ml_ctx_ans.text))
+
+        ml_scan_ans = agent.answer("Why is DNS failing?", report, analysis, host_context=ctx, lang="ml")
+        self.assertTrue(any("\u0d00" <= ch <= "\u0d7f" for ch in ml_scan_ans.text))
+
 
 class Recorder:
     def __init__(self, status=200, body=None):

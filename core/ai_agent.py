@@ -183,6 +183,23 @@ COMMANDS = {
 SUGGESTIONS = ("What's wrong with my network?", "Why is my internet slow?", "How do I fix this?",
                "Is anything suspicious on this PC?", "Explain DNS vs raw IP", "Show me useful commands")
 
+QUICK_ACTIONS = {
+    "en": [
+        {"label": "Diagnose Slow Network", "prompt": "Why is my internet slow?"},
+        {"label": "Explain Top Issues", "prompt": "What's wrong with my network?"},
+        {"label": "Summarize Topology Devices", "prompt": "Summarize discovered topology devices"},
+        {"label": "Prepare IT Support Ticket", "prompt": "Prepare an IT Support ticket summary"},
+        {"label": "Endpoint Security Posture", "prompt": "Check endpoint security posture"},
+    ],
+    "ml": [
+        {"label": "വേഗത കുറവ് പരിശോധിക്കുക", "prompt": "Why is my internet slow?"},
+        {"label": "പ്രധാന പ്രശ്നങ്ങൾ", "prompt": "What's wrong with my network?"},
+        {"label": "ടോപോളജി ഉപകരണങ്ങൾ", "prompt": "Summarize discovered topology devices"},
+        {"label": "IT സപ്പോർട്ട് ടിക്കറ്റ്", "prompt": "Prepare an IT Support ticket summary"},
+        {"label": "സുരക്ഷാ നില പരിശോധന", "prompt": "Check endpoint security posture"},
+    ],
+}
+
 
 class OfflineAgent:
     """Rule-and-knowledge-based answers. Deterministic, local, instant."""
@@ -210,25 +227,151 @@ class OfflineAgent:
             parts.append(f"Gateway: {host_context['gateway']}")
         if host_context.get("dns_servers"):
             parts.append(f"DNS: {', '.join(str(x) for x in host_context['dns_servers'])}")
+        if host_context.get("topology_count"):
+            parts.append(f"Topology Peers: {host_context['topology_count']}")
         return " | ".join(parts)
 
-    def answer(self, question: str, report=None, analysis=None, host_context: dict[str, Any] | None = None) -> Answer:
+    @staticmethod
+    def _topology_summary_answer(report, host_context: dict[str, Any] | None, lang: str = "en") -> Answer:
+        peers = []
+        source = ""
+        if isinstance(host_context, dict):
+            peers = list(host_context.get("topology_peers") or [])
+            source = str(host_context.get("topology_source") or "")
+        if not peers and report is not None:
+            topo_res = report.get("topology_map")
+            if topo_res and isinstance(topo_res.facts, dict):
+                peers = list(topo_res.facts.get("neighbors") or [])
+                source = str(topo_res.facts.get("discovery_source") or source)
+        host_str = (host_context or {}).get("hostname") or "This Device"
+        ip_str = (host_context or {}).get("local_ip") or "-"
+        gw_str = (host_context or {}).get("gateway") or "-"
+        header = (
+            f"ടോപോളജി സംഗ്രഹം — ഈ ഉപകരണം: {host_str} ({ip_str}), ഗേറ്റ്‌വേ: {gw_str}"
+            if lang == "ml"
+            else f"Topology Overview — This Device: {host_str} ({ip_str}), Gateway: {gw_str}"
+        )
+        lines = [header]
+        if source:
+            lines.append(f"Discovery method: {source}")
+        if peers:
+            lines.append(
+                f"കണ്ടെത്തിയ ഉപകരണങ്ങൾ ({len(peers)}):"
+                if lang == "ml"
+                else f"Discovered LAN devices ({len(peers)}):"
+            )
+            for p in peers[:12]:
+                tag = " [THIS DEVICE]" if p.get("is_self") else ""
+                name = p.get("hostname") or "Unresolved host"
+                vend = f" • {p['vendor']}" if p.get("vendor") else ""
+                lines.append(f"  • {name}{tag} — {p.get('ip', '-')} ({p.get('mac', '-')}, {p.get('role', 'LAN peer')}{vend})")
+        elif isinstance(host_context, dict) and host_context.get("topology_count"):
+            cnt = int(host_context.get("topology_count") or 0)
+            lines.append(
+                f"കണ്ടെത്തിയ ഉപകരണങ്ങൾ: {cnt} (ടോപോളജി വിഭാഗത്തിൽ വിശദാംശങ്ങൾ കാണാം)."
+                if lang == "ml"
+                else f"Discovered LAN devices: {cnt} (open Topology to inspect peer hostnames and node links)."
+            )
+        else:
+            lines.append(
+                "LAN അയൽ ഉപകരണങ്ങൾ ഇതുവരെ കണ്ടെത്തിയിട്ടില്ല. ടോപോളജി വിഭാഗത്തിൽ Refresh Neighbors അമർത്തുക."
+                if lang == "ml"
+                else "No LAN peers discovered yet. Open Topology and click Refresh Neighbors or Run Topology Scan."
+            )
+        return Answer("\n".join(lines), sources=["topology_map"] if report is not None and report.get("topology_map") else [])
+
+    @staticmethod
+    def _ticket_summary_answer(report, analysis, host_context: dict[str, Any] | None, platform: str, lang: str = "en") -> Answer:
+        ctx = host_context if isinstance(host_context, dict) else {}
+        os_label = ctx.get("os") or platform
+        adapter = ctx.get("adapter") or "unknown"
+        gw = ctx.get("gateway") or "-"
+        ep_sum = ctx.get("endpoint_summary") or ""
+        peers_cnt = ctx.get("topology_count") or 0
+
+        title = "=== IT സപ്പോർട്ട് ടിക്കറ്റ് സംഗ്രഹം (സ്വകാര്യതാ സുരക്ഷിതം) ===" if lang == "ml" else "=== IT Support Ticket Summary (Redacted) ==="
+        lines = [
+            title,
+            f"Platform / OS   : {os_label}",
+            f"Active Adapter  : {adapter}",
+            f"Gateway         : <GATEWAY-IP>" if gw not in ("", "-") else "Gateway         : None",
+            f"LAN Peers Found : {peers_cnt}",
+        ]
+        if report is not None and analysis is not None:
+            r = Redactor.for_report(report)
+            counts = report.counts()
+            lines.append(f"Scan Verdict    : {analysis.verdict.upper()} (PASS {counts.get('PASS', 0)}, WARN {counts.get('WARN', 0)}, FAIL {counts.get('FAIL', 0)})")
+            lines.append(f"Root Summary    : {r.text(analysis.summary)}")
+            bad = [item for item in report.results if item.status in (Status.FAIL, Status.WARN)]
+            if bad:
+                lines.append("Key Findings:")
+                for item in bad[:6]:
+                    lines.append(f"  - [{item.status.value}] {item.title}: {r.text(item.summary)}")
+            if analysis.steps:
+                lines.append("Recommended Actions:")
+                for idx, step in enumerate(analysis.steps[:5], 1):
+                    lines.append(f"  {idx}. {r.text(step)}")
+        else:
+            lines.append("Scan Verdict    : Pending (Run Full 360° Scan to populate live check evidence)")
+        if ep_sum:
+            lines.append(f"Endpoint Audit  : {ep_sum}")
+        return Answer("\n".join(lines), sources=[r.check_id for r in report.results if r.status in (Status.FAIL, Status.WARN)] if report else [])
+
+    @staticmethod
+    def _endpoint_posture_answer(host_context: dict[str, Any] | None, lang: str = "en") -> Answer:
+        ctx = host_context if isinstance(host_context, dict) else {}
+        ep_sum = str(ctx.get("endpoint_summary") or "").strip()
+        if ep_sum:
+            prefix = "എൻഡ്പോയിന്റ് സുരക്ഷാ നില:" if lang == "ml" else "Latest Endpoint Security Posture:"
+            return Answer(f"{prefix}\n• {ep_sum}")
+        if lang == "ml":
+            return Answer(
+                "എൻഡ്പോയിന്റ് സുരക്ഷാ പരിശോധന ഇതുവരെ നടത്തിയിട്ടില്ല. സൈഡ്‌ബാറിൽ 'Endpoint Security' തുറന്ന് 'Run in Background' അമർത്തുക (65 Windows ചെക്കുകൾക്കായി 'Restart as Administrator' ഉപയോഗിക്കാം)."
+            )
+        return Answer(
+            "No Endpoint Security audit has run in this session yet.\n"
+            "• Standard User mode: Open Endpoint Security and click Run in Background for read-only posture checks.\n"
+            "• Full 65-check Audit: Click Restart as Administrator inside Endpoint Security."
+        )
+
+    def answer(self, question: str, report=None, analysis=None, host_context: dict[str, Any] | None = None, lang: str = "en") -> Answer:
+        lang_code = "ml" if str(lang or "en").strip().lower().startswith("ml") else "en"
         question = " ".join(question.split())[:MAX_QUESTION]
         if not question:
-            return Answer("Ask a question about your network, or choose one of the suggestions.")
+            return Answer(
+                "നിങ്ങളുടെ നെറ്റ്‌വർക്ക്, ടോപോളജി, അല്ലെങ്കിൽ സുരക്ഷാ പരിശോധനയെക്കുറിച്ച് ചോദിക്കൂ."
+                if lang_code == "ml"
+                else "Ask a question about your network, or choose one of the suggestions."
+            )
         platform = self._platform(report)
         lowered = question.lower()
+        if re.search(r"ticket|helpdesk|it support|jira|servicenow|ടിക്കറ്റ്", lowered):
+            return self._ticket_summary_answer(report, analysis, host_context, platform, lang=lang_code)
+        if re.search(r"topology|netdiscover|lan map|discovered.*device|ടോപോളജി|ഉപകരണ", lowered):
+            return self._topology_summary_answer(report, host_context, lang=lang_code)
+        if re.search(r"endpoint.*posture|endpoint security|hardening|എൻഡ്പോയിന്റ്", lowered):
+            return self._endpoint_posture_answer(host_context, lang=lang_code)
         if re.search(r"command|cheat ?sheet|how (do|can) i (check|test|see|show)|which command", lowered):
-            return self._commands(platform)
+            ans = self._commands(platform)
+            if lang_code == "ml":
+                ans.text = f"{platform} പരിശോധനയ്ക്കുള്ള സുരക്ഷിത കമാൻഡുകൾ (* മാർക്ക് ചെയ്തവ സിസ്റ്റത്തിൽ മാറ്റം വരുത്തുന്നവയാണ്):\n\n{ans.text}"
+            return ans
         ctx_line = self._format_host_context(host_context)
         if report is None and ctx_line and re.search(
             r"\b(my ip|local ip|ip address|hostname|host name|my host|this pc|device|adapter|interface|gateway|which network)\b",
             lowered,
         ):
-            return Answer(
-                f"Detected endpoint details — {ctx_line}.\n\n"
-                "Run a scan from the Dashboard or Full 360° Scan so I can analyze full diagnostics too."
+            lead = (
+                f"കണ്ടെത്തിയ ഉപകരണ വിവരങ്ങൾ — {ctx_line}."
+                if lang_code == "ml"
+                else f"Detected endpoint details — {ctx_line}."
             )
+            tail = (
+                "പൂർണ്ണ ഡയഗ്നോസ്റ്റിക്സിനായി Dashboard അല്ലെങ്കിൽ Full 360° Scan പ്രവർത്തിപ്പിക്കുക."
+                if lang_code == "ml"
+                else "Run a scan from the Dashboard or Full 360° Scan so I can analyze full diagnostics too."
+            )
+            return Answer(f"{lead}\n\n{tail}")
         topics = self._topics(lowered)
         parts, sources = [], []
         for topic in topics[:2]:
@@ -241,14 +384,20 @@ class OfflineAgent:
             parts.insert(0, concept)
         if not parts:
             fallback = self._fallback(report)
-            if report is None and ctx_line:
+            if lang_code == "ml":
+                fallback = f"നെറ്റ്‌വർക്ക് സംശയങ്ങൾ, സ്കാൻ ഫലങ്ങൾ, ടോപോളജി, IT സപ്പോർട്ട് ടിക്കറ്റുകൾ എന്നിവയിൽ എനിക്ക് സഹായിക്കാം.\n\n{fallback}"
+            elif report is None and ctx_line:
                 fallback = f"Detected endpoint — {ctx_line}.\n\n{fallback}"
             return Answer(fallback)
         if report is None and topics:
             suffix = "Run a scan from the Dashboard so I can answer from your real results."
-            if ctx_line:
+            if lang_code == "ml":
+                suffix = "യഥാർത്ഥ സ്കാൻ ഫലങ്ങൾക്കായി Dashboard-ൽ നിന്ന് Run Scan പ്രവർത്തിപ്പിക്കുക."
+            elif ctx_line:
                 suffix = f"Current endpoint: {ctx_line}. {suffix}"
             parts.append(suffix)
+        if lang_code == "ml" and topics:
+            parts.insert(0, f"നെറ്റ്‌വർക്ക് പരിശോധന സംഗ്രഹം ({platform}):")
         return Answer("\n\n".join(parts), sources=list(dict.fromkeys(sources)))
 
     # -- helpers -----------------------------------------------------------------------------

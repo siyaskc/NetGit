@@ -1,4 +1,4 @@
-/* NetGit v5.2.6 Desktop Client (100% local offline JS wired to pywebview js_api) */
+/* NetGit v5.2.7 Desktop Client (100% local offline JS wired to pywebview js_api) */
 (() => {
   'use strict';
 
@@ -38,9 +38,115 @@
 
   const RING_CIRC = 2 * Math.PI * 27;
 
+  const I18N = {
+    en: {
+      sidebarGreeting: 'Hi, I am your AI assistant.',
+      runFullScan: 'Run Full 360° Scan',
+      refresh: 'Refresh',
+      refreshTitle: 'Refresh from the start?',
+      refreshYes: 'Yes, Refresh',
+      refreshCancel: 'Cancel',
+      dashTitle: 'Dashboard',
+      dashSub: 'Read-only Layer 1–7 telemetry, interface status, and diagnostic summary.',
+      dashModTitle: 'Scan Modules & IT Support Diagnostics',
+      dashModSub: 'All 4 categories (11 modules) are visible and ready — tick checks directly or prepare an IT Support ticket.',
+      dashRunSelected: 'Run Selected Modules',
+      prepTicket: 'Prepare IT Support Ticket',
+      scanTitle: 'Full 360° Scan',
+      topoTitle: 'Topology',
+      aiTitle: 'AI Assistant',
+      aiSub: 'Answers from your latest scan & built-in networking KB. Offline by default.',
+      aiPlaceholder: 'Ask about your scan, latency, DNS, topology, or IT ticket…',
+      aiThinking: 'Analyzing live host context & diagnostics',
+      send: 'Send',
+      nav: {
+        dashboard: 'Dashboard', scan: 'Full 360° Scan', topology: 'Topology', watch: 'Watch Mode',
+        compare: 'Compare PCs', assistant: 'AI Assistant', nmap: 'Nmap Scanner',
+        wireshark: 'Wireshark / TShark', connectors: 'API Connectors', endpoint: 'Endpoint Security', export: 'Export & Reports',
+      },
+    },
+    ml: {
+      sidebarGreeting: 'ഹായ്, ഞാൻ നിങ്ങളുടെ AI അസിസ്റ്റന്റാണ്.',
+      runFullScan: '360° സ്കാൻ പ്രവർത്തിപ്പിക്കുക',
+      refresh: 'പുതുക്കുക',
+      refreshTitle: 'ആദ്യം മുതൽ പുതുക്കണോ?',
+      refreshYes: 'അതെ, പുതുക്കുക',
+      refreshCancel: 'റദ്ദാക്കുക',
+      dashTitle: 'ഡാഷ്ബോർഡ്',
+      dashSub: 'സിസ്റ്റം ക്രമീകരണങ്ങളിൽ മാറ്റം വരുത്താതെ പൂർണ്ണ നെറ്റ്‌വർക്ക് പരിശോധന.',
+      dashModTitle: 'സ്കാൻ മൊഡ്യൂളുകളും IT സപ്പോർട്ട് പരിശോധനകളും',
+      dashModSub: 'എല്ലാ 4 വിഭാഗങ്ങളും (11 മൊഡ്യൂളുകൾ) ഉടനടി ലഭ്യമാണ് — പരിശോധനകൾ തിരഞ്ഞെടുക്കാം അല്ലെങ്കിൽ IT ടിക്കറ്റ് തയ്യാറാക്കാം.',
+      dashRunSelected: 'തിരഞ്ഞെടുത്തവ സ്കാൻ ചെയ്യുക',
+      prepTicket: 'IT സപ്പോർട്ട് ടിക്കറ്റ് തയ്യാറാക്കുക',
+      scanTitle: 'പൂർണ്ണ 360° സ്കാൻ',
+      topoTitle: 'നെറ്റ്‌വർക്ക് ടോപോളജി',
+      aiTitle: 'AI അസിസ്റ്റന്റ്',
+      aiSub: 'സ്കാൻ വിവരങ്ങളും ലോക്കൽ നോളജ് ബേസും ഉപയോഗിച്ച് ഓഫ്‌ലൈനിൽ മറുപടി നൽകുന്നു.',
+      aiPlaceholder: 'സ്കാൻ, വേഗത, DNS, ടോപോളജി, അല്ലെങ്കിൽ IT ടിക്കറ്റ് കുറിച്ച് ചോദിക്കൂ…',
+      aiThinking: 'ഹോസ്റ്റ് വിവരങ്ങളും സ്കാൻ ഫലങ്ങളും പരിശോധിക്കുന്നു',
+      send: 'അയയ്ക്കുക',
+      nav: {
+        dashboard: 'ഡാഷ്ബോർഡ്', scan: 'പൂർണ്ണ 360° സ്കാൻ', topology: 'ടോപോളജി', watch: 'വാച്ച് മോഡ്',
+        compare: 'PC താരതമ്യം', assistant: 'AI അസിസ്റ്റന്റ്', nmap: 'Nmap സ്കാനർ',
+        wireshark: 'Wireshark / TShark', connectors: 'API കണക്ടറുകൾ', endpoint: 'എൻഡ്പോയിന്റ് സുരക്ഷ', export: 'റിപ്പോർട്ടുകൾ',
+      },
+    },
+  };
+
+  function tr(key) {
+    const pack = I18N[state.lang] || I18N.en;
+    return pack[key] ?? I18N.en[key] ?? '';
+  }
+
+  function applyLanguage(lang, persist = true) {
+    const code = String(lang || 'en').toLowerCase().startsWith('ml') ? 'ml' : 'en';
+    state.lang = code;
+    if (persist) {
+      try { localStorage.setItem('netgit.lang', code); } catch (_e) {}
+    }
+    document.querySelectorAll('.lang-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.lang === code);
+    });
+    const botGreeting = document.querySelector('.sidebar-bot-text');
+    if (botGreeting) botGreeting.textContent = tr('sidebarGreeting');
+    const scanBtnSpan = $('topbar-scan-btn')?.querySelector('span');
+    if (scanBtnSpan) scanBtnSpan.textContent = tr('runFullScan');
+    const refBtnSpan = $('topbar-refresh-btn')?.querySelector('span');
+    if (refBtnSpan) refBtnSpan.textContent = tr('refresh');
+    if ($('refresh-confirm-title')) $('refresh-confirm-title').textContent = tr('refreshTitle');
+    if ($('refresh-confirm-yes')) $('refresh-confirm-yes').textContent = tr('refreshYes');
+    if ($('refresh-confirm-cancel')) $('refresh-confirm-cancel').textContent = tr('refreshCancel');
+    const dTitle = document.querySelector('#view-dashboard .page-title');
+    if (dTitle) dTitle.textContent = tr('dashTitle');
+    const dSub = document.querySelector('#view-dashboard .page-subtitle');
+    if (dSub) dSub.textContent = tr('dashSub');
+    if ($('dash-mod-title')) $('dash-mod-title').textContent = tr('dashModTitle');
+    if ($('dash-mod-subtitle')) $('dash-mod-subtitle').textContent = tr('dashModSub');
+    if ($('dash-run-selected-btn')) $('dash-run-selected-btn').textContent = tr('dashRunSelected');
+    if ($('dash-ticket-btn')) $('dash-ticket-btn').textContent = tr('prepTicket');
+    if ($('scan-ticket-btn')) $('scan-ticket-btn').textContent = tr('prepTicket');
+    const sTitle = document.querySelector('#view-scan .page-title');
+    if (sTitle) sTitle.textContent = tr('scanTitle');
+    const tTitle = document.querySelector('#view-topology .page-title');
+    if (tTitle) tTitle.textContent = tr('topoTitle');
+    const aTitle = document.querySelector('#view-assistant .page-title');
+    if (aTitle) aTitle.textContent = tr('aiTitle');
+    const aSub = document.querySelector('#view-assistant .page-subtitle');
+    if (aSub) aSub.textContent = tr('aiSub');
+    if ($('ai-input')) $('ai-input').placeholder = tr('aiPlaceholder');
+    if ($('ai-send-btn')) $('ai-send-btn').textContent = tr('send');
+    renderNavigation();
+    renderAiPrompts();
+    if (api() && typeof api().set_language === 'function') {
+      api().set_language(code).catch(() => {});
+    }
+  }
+
   const state = {
     app: null,
     snapshot: null,
+    lastTopology: null,
+    lang: 'en',
     currentView: 'dashboard',
     selectedModules: new Set(),
     scanning: false,
@@ -152,11 +258,13 @@
             if (item.badgeKey === 'aiMode') badge = state.aiMode === 'cloud' ? 'CLOUD' : 'LOCAL';
             if (item.badgeKey === 'epChecks') badge = String((state.app && state.app.endpoint_info && state.app.endpoint_info.expected_checks) || 65);
             const active = item.id === state.currentView;
+            const labelMap = (I18N[state.lang] && I18N[state.lang].nav) || {};
+            const navLabel = labelMap[item.id] || item.label;
             return `
               <button type="button" data-view="${item.id}" class="nav-btn ${active ? 'active' : ''}">
                 <span class="nav-btn-left">
                   <span class="nav-dot"></span>
-                  <span class="nav-text">${item.label}</span>
+                  <span class="nav-text">${esc(navLabel)}</span>
                 </span>
                 ${badge ? `<span class="nav-badge mono">${badge}</span>` : ''}
               </button>
@@ -202,6 +310,7 @@
     const bar = $('ai-ctx-bar');
     if (!bar || !snap) return;
     const dnsFirst = Array.isArray(snap.dns_servers) && snap.dns_servers.length ? snap.dns_servers[0] : '';
+    const peersCount = state.lastTopology && Array.isArray(state.lastTopology.neighbors) ? state.lastTopology.neighbors.length : 0;
     const bits = [
       `<span><strong style="color:var(--violet-soft);">Host:</strong> ${esc(snap.hostname || 'Detecting…')}</span>`,
       `<span><strong style="color:var(--violet-soft);">OS:</strong> ${esc(snap.os || '–')}</span>`,
@@ -210,6 +319,7 @@
       snap.gateway ? `<span><strong style="color:var(--violet-soft);">Gateway:</strong> ${esc(snap.gateway)}</span>` : '',
       dnsFirst ? `<span><strong style="color:var(--violet-soft);">DNS:</strong> ${esc(dnsFirst)}</span>` : '',
       snap.link_speed ? `<span><strong style="color:var(--violet-soft);">Link:</strong> ${esc(snap.link_speed)}</span>` : '',
+      peersCount ? `<span><strong style="color:var(--pass-color);">Topology:</strong> ${peersCount} device(s)</span>` : '',
     ].filter(Boolean);
     bar.innerHTML = bits.join(' <span style="color:var(--text-muted);">•</span> ');
   }
@@ -396,25 +506,28 @@
     });
   }
 
-  function renderModulesGrid() {
-    const grid = $('modules-grid');
+  function renderModuleCardsInto(grid, applyFilter = true) {
     if (!grid || !state.app) return;
-    const q = state.searchQuery.trim().toLowerCase();
+    grid.style.display = 'grid';
+    const q = applyFilter ? state.searchQuery.trim().toLowerCase() : '';
 
     grid.innerHTML = state.app.groups.map((group) => {
-      const mods = state.app.modules.filter(
-        (m) => m.group === group && (!q || m.label.toLowerCase().includes(q) || group.toLowerCase().includes(q))
-      );
-      const checkedCount = mods.filter((m) => state.selectedModules.has(m.key)).length;
-      const allChecked = mods.length > 0 && checkedCount === mods.length;
+      const allGroupMods = state.app.modules.filter((m) => m.group === group);
+      const mods = applyFilter
+        ? allGroupMods.filter((m) => !q || m.label.toLowerCase().includes(q) || group.toLowerCase().includes(q))
+        : allGroupMods;
+      const checkedCount = allGroupMods.filter((m) => state.selectedModules.has(m.key)).length;
+      const allChecked = allGroupMods.length > 0 && checkedCount === allGroupMods.length;
+      const isItSupport = group === 'IT Support';
       return `
-        <div class="skeuo-well" style="padding:14px 16px; display:flex; flex-direction:column; gap:8px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:7px;">
+        <div class="skeuo-well ${isItSupport ? 'mod-card-it' : ''}" style="padding:14px 16px; display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:7px; gap:8px;">
             <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
               <input type="checkbox" data-group="${esc(group)}" class="netgit-cb cat-master-cb" ${allChecked ? 'checked' : ''} />
               <span style="font-size:11px; font-weight:700; letter-spacing:0.06em; color:var(--violet-soft);">${esc(group.toUpperCase())}</span>
+              ${isItSupport ? '<span class="status-pill pill-violet" style="font-size:9px; padding:1px 6px;">TICKETING</span>' : ''}
             </label>
-            <span class="mono" style="font-size:10.5px; color:var(--text-secondary);">${checkedCount}/${mods.length} mod</span>
+            <span class="mono" style="font-size:10.5px; color:var(--text-secondary);">${checkedCount}/${allGroupMods.length} mod</span>
           </div>
           ${mods.length ? mods.map((m) => `
             <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 6px; border-radius:9px; cursor:pointer;">
@@ -457,6 +570,11 @@
         renderScanConfigModal();
       });
     });
+  }
+
+  function renderModulesGrid() {
+    renderModuleCardsInto($('modules-grid'), true);
+    renderModuleCardsInto($('dash-modules-grid'), false);
   }
 
   function renderScanConfigModal() {
@@ -548,10 +666,14 @@
     if (!a) return;
     try {
       const counts = await a.count_plan(sel, gatherScanTargets());
-      $('mod-counter-label').textContent = `${counts.modules} of ${counts.total_modules}`;
+      $('mod-counter-label').textContent = `${counts.modules} of ${counts.total_modules} (all ${counts.total_modules} visible)`;
       $('chk-counter-label').textContent = String(counts.checks + (counts.stages || 0));
+      if ($('dash-mod-counter')) {
+        $('dash-mod-counter').textContent = `${counts.modules} / ${counts.total_modules} selected • ${counts.checks + (counts.stages || 0)} checks`;
+      }
     } catch (_e) {
       $('mod-counter-label').textContent = `${sel.length} of 11`;
+      if ($('dash-mod-counter')) $('dash-mod-counter').textContent = `${sel.length} / 11 selected`;
     }
   }
 
@@ -842,17 +964,24 @@
   }
 
   function renderTopologyData(t) {
+    state.lastTopology = t;
+    if (state.snapshot) updateAiContextBar(state.snapshot);
     const vlanLabel = t.vlan ? `VLAN ${t.vlan}` : 'VLAN N/A';
     $('topo-badge').textContent = `${t.subnet || 'No subnet'} • ${vlanLabel}`;
+    const srcBadge = $('topo-discovery-source');
+    if (srcBadge) {
+      srcBadge.textContent = `Discovery: ${t.discovery_source || 'ARP'}`;
+    }
     const devBadge = $('topo-device-class');
     const devInfo = t.device_info || {};
     if (devBadge) {
-      devBadge.textContent = devInfo.label || 'Workstation / PC';
+      devBadge.textContent = `${devInfo.label || 'Workstation / PC'} · This Device`;
       devBadge.title = devInfo.reason || 'Classified local endpoint role';
-      devBadge.className = `status-pill ${devInfo.kind === 'server' || devInfo.kind === 'firewall' || devInfo.kind === 'router' ? 'pill-violet' : 'pill-info'}`;
+      devBadge.className = 'status-pill pill-violet';
     }
     $('topo-mtu-badge').textContent = `${t.adapter || 'Adapter'} • ${(t.hops || []).length} hop(s)${t.mtu_summary ? ` • ${t.mtu_summary}` : ''}`;
-    $('topo-neigh-badge').textContent = `${(t.neighbors || []).length} neighbor(s)`;
+    const peerList = t.neighbors || [];
+    $('topo-neigh-badge').textContent = `${peerList.length} device(s)`;
     const copyBtn = $('topo-copy-btn');
     if (copyBtn) copyBtn.textContent = t.anonymized ? 'Copy Anonymized Summary' : 'Copy Raw Summary';
 
@@ -862,6 +991,7 @@
     if (metaBox) {
       const dnsList = (t.dns_servers || []).join(', ') || '–';
       metaBox.innerHTML = [
+        `<span>This Device: <strong class="mono" style="color:#E9D5FF;">${esc(t.hostname || 'This PC')} (${esc(t.local_ip || '–')})</strong></span>`,
         `<span>Gateway MAC: <strong class="mono">${esc(t.gateway_mac || '–')}</strong></span>`,
         `<span>VLAN: <strong class="mono">${esc(t.vlan || '–')}</strong></span>`,
         `<span>DNS: <strong class="mono">${esc(dnsList)}</strong></span>`,
@@ -874,10 +1004,10 @@
     const dnsStr = (t.dns_servers || []).slice(0, 2).join(', ') || 'No DNS';
 
     $('topo-flow').innerHTML = `
-      <div class="skeuo-well topo-node">
-        <div style="font-size:10px; color:var(--violet-soft); font-weight:700;">ENDPOINT</div>
+      <div class="skeuo-well topo-node topo-node-self">
+        <div style="font-size:10px; color:#4ADE80; font-weight:800; letter-spacing:0.06em;">THIS DEVICE</div>
         <div style="font-size:13px; font-weight:700; color:#FFFFFF; margin-top:4px;">${esc(t.hostname || 'This PC')}</div>
-        <div class="mono" style="font-size:11px; color:var(--text-secondary); margin-top:3px;">${esc(t.local_ip || '–')}</div>
+        <div class="mono" style="font-size:11px; color:#E9D5FF; margin-top:3px;">${esc(t.local_ip || '–')}</div>
       </div>
       <div class="skeuo-well topo-node">
         <div style="font-size:10px; color:var(--text-secondary); font-weight:700;">INTERFACE</div>
@@ -932,16 +1062,39 @@
       : '<div class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">Run a Full 360° Scan (or click Run Topology Scan) to populate path hops and routes.</div>';
 
     const neighEl = $('topo-neighbors-list');
-    if (t.neighbors && t.neighbors.length) {
-      neighEl.innerHTML = t.neighbors.map((n) => `
-        <div class="skeuo-well" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; font-size:12px; gap:8px;">
-          <span class="mono" style="color:#FFFFFF;">${esc(n.ip)}</span>
-          <span class="mono" style="color:var(--text-secondary);">${esc(n.mac)}${n.state ? ` · ${esc(n.state)}` : ''}</span>
-          <span class="status-pill ${n.role.includes('gateway') || n.role.includes('Gateway') ? 'pill-violet' : 'pill-info'}">${esc(n.role)}</span>
-        </div>
-      `).join('');
+    const hasSelfInPeers = peerList.some((n) => n.is_self || (t.local_ip && n.ip === t.local_ip));
+    const displayList = hasSelfInPeers
+      ? [...peerList]
+      : [
+          {
+            ip: t.local_ip || '–',
+            mac: t.self_mac || 'Local NIC',
+            hostname: t.hostname || 'This PC',
+            vendor: (t.device_info && t.device_info.label) || 'Workstation',
+            state: 'Local Host',
+            role: 'This Device',
+            is_self: true,
+            source: 'local',
+          },
+          ...peerList,
+        ];
+    if (displayList.length) {
+      neighEl.innerHTML = displayList.map((n) => {
+        const isSelf = Boolean(n.is_self);
+        const hostTitle = n.hostname || (isSelf ? (t.hostname || 'This PC') : '');
+        const pillCls = isSelf ? 'badge-self' : (n.role.includes('gateway') || n.role.includes('Gateway') ? 'pill-violet' : 'pill-info');
+        return `
+          <div class="skeuo-well ${isSelf ? 'topo-self-row' : ''}" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; font-size:12px; gap:10px; flex-wrap:wrap;">
+            <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
+              <strong style="color:#FFFFFF; font-size:12.5px;">${esc(hostTitle || n.ip)}</strong>
+              <span class="mono" style="color:var(--text-secondary); font-size:11px;">${esc(n.ip)} · ${esc(n.mac || 'MAC pending')}${n.vendor ? ` · ${esc(n.vendor)}` : ''}</span>
+            </div>
+            <span class="status-pill ${pillCls}">${isSelf ? 'THIS DEVICE' : esc(n.role)}</span>
+          </div>
+        `;
+      }).join('');
     } else {
-      neighEl.innerHTML = '<div class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">No ARP neighbors collected yet.</div>';
+      neighEl.innerHTML = '<div class="skeuo-well" style="padding:12px; font-size:12px; color:var(--text-secondary);">No LAN neighbors discovered yet.</div>';
     }
   }
 
@@ -952,7 +1105,7 @@
     const devInfo = t.device_info || {};
     const devLabel = devInfo.label || 'Workstation / PC';
     const vlanTag = t.vlan ? `VLAN ${t.vlan}` : 'Untagged LAN';
-    const neighList = (t.neighbors || []).filter((n) => !(n.role || '').toLowerCase().includes('gateway')).slice(0, 3);
+    const neighList = (t.neighbors || []).filter((n) => !n.is_self && !(n.role || '').toLowerCase().includes('gateway')).slice(0, 9);
     const hopCount = (t.hops || []).length;
     const firstHop = (t.hops || []).find((h) => h.ip && h.ip !== t.gateway) || null;
     const inetOk = t.internet_ok === true;
@@ -960,7 +1113,11 @@
     const inetStroke = inetOk ? '#22C55E' : inetDown ? '#EF4444' : '#A855F7';
     const dnsStr = (t.dns_servers || []).slice(0, 2).join(', ') || 'No DNS configured';
 
-    const nodeCard = (x, y, w, h, title, sub, badge, kind, detail, accent = '#9333EA') => {
+    const rows = Math.max(1, Math.ceil(neighList.length / 3));
+    const svgHeight = Math.max(270, 175 + rows * 92);
+    svg.setAttribute('viewBox', `0 0 920 ${svgHeight}`);
+
+    const nodeCard = (x, y, w, h, title, sub, badge, kind, detail, accent = '#9333EA', isSelf = false) => {
       const icons = {
         router: '<rect x="-10" y="-6" width="20" height="12" rx="3" fill="#18191E" stroke="#C084FC" stroke-width="1.6"/><circle cx="-4" cy="0" r="1.6" fill="#22C55E"/><circle cx="2" cy="0" r="1.6" fill="#A855F7"/><line x1="-6" y1="-6" x2="-6" y2="-11" stroke="#C084FC" stroke-width="1.5"/><line x1="6" y1="-6" x2="6" y2="-11" stroke="#C084FC" stroke-width="1.5"/>',
         server: '<rect x="-8" y="-9" width="16" height="18" rx="3" fill="#18191E" stroke="#C084FC" stroke-width="1.6"/><line x1="-5" y1="-3" x2="5" y2="-3" stroke="#9333EA" stroke-width="1.5"/><line x1="-5" y1="3" x2="5" y2="3" stroke="#9333EA" stroke-width="1.5"/>',
@@ -969,29 +1126,44 @@
       };
       const fallbackIcon = '<rect x="-9" y="-7" width="18" height="12" rx="2.5" fill="#18191E" stroke="#C084FC" stroke-width="1.6"/><line x1="-5" y1="8" x2="5" y2="8" stroke="#9CA3AF" stroke-width="1.8"/>';
       const ic = icons[kind] || fallbackIcon;
+      const halo = isSelf
+        ? `<rect x="${x - 3}" y="${y - 3}" width="${w + 6}" height="${h + 6}" rx="17" fill="none" stroke="#4ADE80" stroke-opacity="0.55" stroke-width="1.4" />
+           <rect x="${x + w - 82}" y="${y - 9}" width="76" height="17" rx="8" fill="#14532D" stroke="#4ADE80" stroke-width="1" />
+           <text x="${x + w - 44}" y="${y + 2}" text-anchor="middle" fill="#4ADE80" font-size="8.5" font-weight="800" font-family="Consolas, monospace">THIS DEVICE</text>`
+        : '';
       return `
         <g class="topo-svg-node" data-detail="${esc(detail)}" style="cursor:pointer;">
-          <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="#1E2026" stroke="${accent}" stroke-opacity="0.55" stroke-width="1.5" />
+          ${halo}
+          <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${isSelf ? '#221D32' : '#1E2026'}" stroke="${accent}" stroke-opacity="${isSelf ? '0.92' : '0.55'}" stroke-width="${isSelf ? '2' : '1.5'}" />
           <g transform="translate(${x + 22}, ${y + 22})">${ic}</g>
-          <text x="${x + 42}" y="${y + 20}" fill="#FFFFFF" font-size="11.5" font-weight="700" font-family="Segoe UI, sans-serif">${esc(title.slice(0, 22))}</text>
-          <text x="${x + 42}" y="${y + 34}" fill="#9CA3AF" font-size="10.2" font-family="Consolas, monospace">${esc(sub.slice(0, 26))}</text>
-          <text x="${x + 12}" y="${y + h - 10}" fill="#C084FC" font-size="9.5" font-weight="700" font-family="Consolas, monospace">${esc(badge.slice(0, 28))}</text>
+          <text x="${x + 42}" y="${y + 20}" fill="#FFFFFF" font-size="11.5" font-weight="700" font-family="Segoe UI, sans-serif">${esc(String(title || '').slice(0, 22))}</text>
+          <text x="${x + 42}" y="${y + 35}" fill="#9CA3AF" font-size="10.2" font-family="Consolas, monospace">${esc(String(sub || '').slice(0, 26))}</text>
+          <text x="${x + 12}" y="${y + h - 10}" fill="${isSelf ? '#4ADE80' : '#C084FC'}" font-size="9.5" font-weight="700" font-family="Consolas, monospace">${esc(String(badge || '').slice(0, 30))}</text>
         </g>
       `;
     };
 
     const neighborNodes = neighList.map((n, idx) => {
-      const ny = 185 + idx * 0;
-      const nx = 215 + idx * 170;
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const nx = 185 + col * 235;
+      const ny = 178 + row * 88;
+      const peerTitle = n.hostname || n.ip || 'LAN Peer';
+      const peerSub = n.hostname ? `${n.ip} • ${n.mac || ''}` : `${n.mac || 'MAC pending'}`;
+      const peerBadge = n.vendor ? `${n.vendor} (${n.source || 'ARP'})` : `${n.role} (${n.source || 'ARP'})`;
       return `
-        <path d="M310,126 L310,158 L${nx + 75},158 L${nx + 75},185" fill="none" stroke="rgba(168,85,247,0.45)" stroke-width="1.6" stroke-dasharray="4 3" />
+        <path d="M315,112 L315,${ny - 18} L${nx + 105},${ny - 18} L${nx + 105},${ny}" fill="none" stroke="rgba(168,85,247,0.40)" stroke-width="1.5" stroke-dasharray="4 3" />
         ${nodeCard(
-          nx, ny, 155, 66, n.ip, n.mac, n.role, n.device_kind || 'endpoint',
-          `LAN Neighbor ${n.ip} • MAC ${n.mac} • Role: ${n.role} • State: ${n.state || 'Reachable'}`,
-          '#8B5CF6'
+          nx, ny, 210, 70, peerTitle, peerSub, peerBadge, n.device_kind || 'endpoint',
+          `LAN Peer ${n.hostname || n.ip} • IP ${n.ip} • MAC ${n.mac} • Vendor: ${n.vendor || 'Unknown'} • Source: ${n.source || 'ARP'}`,
+          '#8B5CF6',
+          false
         )}
       `;
     }).join('');
+
+    const gwPeer = (t.neighbors || []).find((n) => n.ip === t.gateway);
+    const gwTitle = (gwPeer && gwPeer.hostname) ? gwPeer.hostname : 'Default Gateway';
 
     svg.innerHTML = `
       <defs>
@@ -1000,34 +1172,35 @@
         </marker>
       </defs>
       <!-- Structural Backbone Links -->
-      <line x1="184" y1="68" x2="232" y2="68" stroke="#A855F7" stroke-width="2.2" marker-end="url(#topoArrow)" />
-      <line x1="398" y1="68" x2="448" y2="68" stroke="#9333EA" stroke-width="2.2" marker-end="url(#topoArrow)" />
-      <line x1="618" y1="68" x2="668" y2="68" stroke="${inetStroke}" stroke-width="2.2" stroke-dasharray="${hopCount ? 'none' : '5 4'}" marker-end="url(#topoArrow)" />
+      <line x1="194" y1="68" x2="238" y2="68" stroke="#4ADE80" stroke-width="2.4" marker-end="url(#topoArrow)" />
+      <line x1="404" y1="68" x2="452" y2="68" stroke="#9333EA" stroke-width="2.2" marker-end="url(#topoArrow)" />
+      <line x1="622" y1="68" x2="670" y2="68" stroke="${inetStroke}" stroke-width="2.2" stroke-dasharray="${hopCount ? 'none' : '5 4'}" marker-end="url(#topoArrow)" />
 
-      <!-- Node 1: Classified Local Device -->
+      <!-- Node 1: Highlighted Local Endpoint (This Device) -->
       ${nodeCard(
-        14, 24, 170, 88, t.hostname || 'This PC', t.local_ip || '–', `${devLabel} • ${vlanTag}`,
+        14, 24, 180, 88, t.hostname || 'This PC', t.local_ip || '–', `${devLabel} • ${vlanTag}`,
         devInfo.icon || 'workstation',
-        `Local Endpoint (${devLabel}): Host ${t.hostname || 'This PC'}, Adapter ${t.adapter || '–'}, IP ${t.local_ip || '–'}, Reason: ${devInfo.reason || 'Detected locally'}`,
-        '#C084FC'
+        `THIS DEVICE (${devLabel}): Host ${t.hostname || 'This PC'}, Adapter ${t.adapter || '–'}, IP ${t.local_ip || '–'}, MAC ${t.self_mac || '–'}`,
+        '#C084FC',
+        true
       )}
       <!-- Node 2: Adapter / Local Segment Switch -->
       ${nodeCard(
-        232, 24, 166, 88, t.adapter || 'Interface', t.subnet || 'Local Segment', `${(t.neighbors || []).length} ARP peer(s)`,
+        238, 24, 166, 88, t.adapter || 'Interface', t.subnet || 'Local Segment', `${peerListCount(t)} peer(s) • ${t.discovery_source || 'ARP'}`,
         'switch',
-        `Local Link Segment: Adapter ${t.adapter || '–'}, Subnet ${t.subnet || '–'}, ${vlanTag}, Neighbors: ${(t.neighbors || []).length}`,
+        `Local Link Segment: Adapter ${t.adapter || '–'}, Subnet ${t.subnet || '–'}, ${vlanTag}, Discovery: ${t.discovery_source || 'ARP'}`,
         '#8B5CF6'
       )}
       <!-- Node 3: Default Gateway Router -->
       ${nodeCard(
-        448, 24, 170, 88, 'Default Gateway', t.gateway || 'No Gateway', t.gateway_mac || 'Router / Gateway',
+        452, 24, 170, 88, gwTitle, t.gateway || 'No Gateway', t.gateway_mac || 'Router / Gateway',
         'router',
-        `Gateway Router: IP ${t.gateway || 'None'}, MAC ${t.gateway_mac || 'Pending'}, Routes: ${(t.routes || []).length}`,
+        `Gateway Router: ${gwTitle} • IP ${t.gateway || 'None'}, MAC ${t.gateway_mac || 'Pending'}, Routes: ${(t.routes || []).length}`,
         '#A855F7'
       )}
       <!-- Node 4: Upstream / Transit / DNS Cloud -->
       ${nodeCard(
-        668, 24, 232, 88,
+        670, 24, 234, 88,
         inetOk ? 'Internet Online' : inetDown ? 'Internet Blocked' : 'WAN & DNS Path',
         dnsStr,
         firstHop ? `Hop 2: ${firstHop.ip} (${firstHop.avg_ms ?? '*'} ms)` : `${hopCount} transit hop(s)`,
@@ -1036,7 +1209,7 @@
         inetStroke
       )}
 
-      ${neighborNodes || '<text x="310" y="195" fill="#6B7280" font-size="11.5" font-family="Segoe UI, sans-serif">Run Topology Scan to discover LAN ARP neighbors &amp; full hop fan-out.</text>'}
+      ${neighborNodes || '<text x="260" y="195" fill="#6B7280" font-size="11.5" font-family="Segoe UI, sans-serif">Click Refresh Neighbors or Run Topology Scan to discover LAN devices &amp; hostnames.</text>'}
     `;
 
     svg.querySelectorAll('.topo-svg-node').forEach((el) => {
@@ -1044,6 +1217,10 @@
         if (inspector) inspector.textContent = el.dataset.detail || '';
       });
     });
+  }
+
+  function peerListCount(t) {
+    return (t && Array.isArray(t.neighbors)) ? t.neighbors.length : 0;
   }
 
   // ---------------------------------------------------------------------------
@@ -1347,6 +1524,20 @@
     }
   }
 
+  function formatAiBodyHtml(text) {
+    return String(text || '').split('\n').map((raw) => {
+      const line = raw.trimEnd();
+      if (!line.trim()) return '<div style="height:4px;"></div>';
+      if (line.startsWith('===') && line.endsWith('===')) {
+        return `<div style="font-weight:800; color:var(--violet-soft); margin:2px 0;">${esc(line)}</div>`;
+      }
+      if (/^(•|-|\d+\.)\s+/.test(line.trim())) {
+        return `<div style="padding-left:8px;">${esc(line.trim())}</div>`;
+      }
+      return `<div>${esc(line)}</div>`;
+    }).join('');
+  }
+
   function appendAiMessage(role, speaker, text, extraNote = '') {
     const log = $('ai-log');
     const msg = document.createElement('div');
@@ -1358,10 +1549,10 @@
       msg.textContent = text;
     } else {
       msg.style.cssText = 'background:var(--surface-card); border:1px solid rgba(255,255,255,0.06); padding:10px 12px; border-radius:14px; max-width:92%;';
-      msg.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">` +
+      msg.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:5px;">` +
         `<span style="font-size:11px; color:var(--violet-soft); font-weight:700;">${esc(speaker)}</span>` +
         `<button type="button" class="btn-skeuo ai-copy-msg-btn" style="padding:2px 8px; font-size:10px;">Copy</button></div>` +
-        `<div style="white-space:pre-wrap; line-height:1.45;">${esc(text)}</div>` +
+        `<div class="ai-reply-body">${formatAiBodyHtml(text)}</div>` +
         (extraNote ? `<div class="mono" style="margin-top:6px; font-size:10.5px; color:var(--text-secondary);">${esc(extraNote)}</div>` : '');
       msg.querySelector('.ai-copy-msg-btn').addEventListener('click', () => copyText(text, 'Answer copied.'));
     }
@@ -1371,15 +1562,24 @@
 
   function renderAiPrompts() {
     const holder = $('ai-chips');
-    const backendSuggestions = (state.app && state.app.ai && state.app.ai.suggestions) || [];
-    const base = backendSuggestions.length ? [...backendSuggestions] : ['What is wrong?', 'Why is the network slow?', 'Check DNS and firewall status'];
+    if (!holder) return;
+    const qaMap = (state.app && state.app.ai && state.app.ai.quick_actions) || {};
+    const quickList = qaMap[state.lang] || qaMap.en || [];
+    const prompts = quickList.length
+      ? quickList.map((item) => ({ label: item.label, prompt: item.prompt }))
+      : [
+          { label: 'Diagnose Slow Network', prompt: 'Why is my internet slow?' },
+          { label: 'Explain Top Issues', prompt: "What's wrong with my network?" },
+          { label: 'Summarize Topology Devices', prompt: 'Summarize discovered topology devices' },
+          { label: 'Prepare IT Support Ticket', prompt: 'Prepare an IT Support ticket summary' },
+          { label: 'Endpoint Security Posture', prompt: 'Check endpoint security posture' },
+        ];
     if (state.app && state.app.report) {
-      const bad = (state.app.report.results || []).filter((r) => r.status === 'FAIL' || r.status === 'WARN').slice(0, 2);
-      bad.forEach((b) => base.unshift(`Explain: ${b.title}`));
+      const bad = (state.app.report.results || []).filter((r) => r.status === 'FAIL' || r.status === 'WARN').slice(0, 1);
+      bad.forEach((b) => prompts.unshift({ label: `Explain: ${b.title}`, prompt: `Explain: ${b.title}` }));
     }
-    const prompts = Array.from(new Set(base)).slice(0, 5);
-    holder.innerHTML = prompts.map((q) =>
-      `<button type="button" class="btn-skeuo ai-chip" data-q="${esc(q)}" style="padding:5px 10px; font-size:11px;">${esc(q)}</button>`
+    holder.innerHTML = prompts.slice(0, 6).map((q) =>
+      `<button type="button" class="btn-skeuo ai-chip" data-q="${esc(q.prompt)}" style="padding:5px 10px; font-size:11px;">${esc(q.label)}</button>`
     ).join('');
     holder.querySelectorAll('.ai-chip').forEach((c) => {
       c.addEventListener('click', () => askAi(c.dataset.q));
@@ -1392,18 +1592,46 @@
     const a = api();
     if (!a) return;
     appendAiMessage('you', 'You', q);
-    const res = await a.ai_ask(q, state.aiMode);
-    if (!res.ok) {
-      appendAiMessage('error', 'Error', res.error || 'Unable to answer.');
-      if (res.needs_setup) showAiTab('settings');
-      return;
+    const botStage = $('bot-stage');
+    if (botStage && !isReducedMotion()) botStage.classList.add('is-waving');
+
+    const log = $('ai-log');
+    const thinkingEl = document.createElement('div');
+    thinkingEl.style.cssText = 'background:var(--surface-card); border:1px solid rgba(168,85,247,0.28); padding:9px 12px; border-radius:14px; max-width:85%; font-size:11.5px; color:var(--text-secondary); display:flex; align-items:center;';
+    thinkingEl.innerHTML = `<span>${esc(tr('aiThinking'))}</span><span class="ai-typing-dots"><span></span><span></span><span></span></span>`;
+    log.appendChild(thinkingEl);
+    log.scrollTop = log.scrollHeight;
+
+    try {
+      const res = await a.ai_ask(q, state.aiMode, state.lang);
+      thinkingEl.remove();
+      if (!res.ok) {
+        appendAiMessage('error', 'Error', res.error || 'Unable to answer.');
+        if (res.needs_setup) showAiTab('settings');
+        return;
+      }
+      if (res.pending) {
+        $('ai-send-btn').disabled = true;
+        showToast('Sending redacted prompt to Cloud AI…');
+        return;
+      }
+      appendAiMessage('bot', res.speaker || 'NetGit (offline)', res.text, res.redactions || '');
+    } catch (err) {
+      thinkingEl.remove();
+      appendAiMessage('error', 'Error', String(err));
+    } finally {
+      if (botStage) setTimeout(() => botStage.classList.remove('is-waving'), 900);
     }
-    if (res.pending) {
-      $('ai-send-btn').disabled = true;
-      showToast('Sending redacted prompt to Cloud AI…');
-      return;
-    }
-    appendAiMessage('bot', res.speaker || 'NetGit (offline)', res.text, res.redactions || '');
+  }
+
+  async function prepareItTicket() {
+    const a = api();
+    if (!a) return;
+    const res = await a.prepare_it_ticket(state.lang);
+    if (!res.ok || !res.text) return;
+    navigateTo('assistant');
+    appendAiMessage('bot', state.lang === 'ml' ? 'IT സപ്പോർട്ട് ടിക്കറ്റ്' : 'IT Support Ticket', res.text);
+    copyText(res.text, 'IT Support ticket summary copied.');
   }
 
   function showAiTab(tab) {
@@ -1952,7 +2180,7 @@
         } else {
           st.textContent = 'Up to date';
           st.style.color = 'var(--pass-color)';
-          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.6'} is up to date.`);
+          if (d.manual) showToast(`NetGit v${state.app ? state.app.version : '5.2.7'} is up to date.`);
         }
         break;
       }
@@ -2088,6 +2316,18 @@
     document.querySelectorAll('[data-goto]').forEach((btn) => {
       btn.addEventListener('click', () => navigateTo(btn.dataset.goto));
     });
+
+    document.querySelectorAll('.lang-btn').forEach((btn) => {
+      btn.addEventListener('click', () => applyLanguage(btn.dataset.lang, true));
+    });
+    if ($('dash-ticket-btn')) $('dash-ticket-btn').addEventListener('click', prepareItTicket);
+    if ($('scan-ticket-btn')) $('scan-ticket-btn').addEventListener('click', prepareItTicket);
+    if ($('dash-run-selected-btn')) {
+      $('dash-run-selected-btn').addEventListener('click', () => {
+        navigateTo('scan');
+        startFullScan();
+      });
+    }
 
     $('topbar-scan-btn').addEventListener('click', () => openScanConfigModal());
 
@@ -2808,6 +3048,12 @@
       $('ep-main-admin-banner').style.display = init.is_admin === false ? 'flex' : 'none';
     }
 
+    let initialLang = init.language || 'en';
+    try {
+      const savedLang = localStorage.getItem('netgit.lang');
+      if (savedLang === 'en' || savedLang === 'ml') initialLang = savedLang;
+    } catch (_e) {}
+
     applySnapshot(init.snapshot);
     renderProfilePills();
     renderModulesGrid();
@@ -2816,11 +3062,13 @@
     renderScanTopoSummary(init.report);
     hydrateAiSettings(init.ai);
     hydrateConnectors(init.connectors);
-    renderAiPrompts();
+    applyLanguage(initialLang, false);
     appendAiMessage(
       'bot',
       'NetGit (offline)',
-      'Hi! I answer from your latest NetGit scan and built-in networking KB. Everything stays on this PC unless you explicitly enable Cloud AI.'
+      state.lang === 'ml'
+        ? 'നമസ്കാരം! നിങ്ങളുടെ നെറ്റ്‌വർക്ക് സ്കാൻ, ടോപോളജി, IT സപ്പോർട്ട് ടിക്കറ്റുകൾ എന്നിവയിൽ ഞാൻ ഓഫ്‌ലൈനിൽ സഹായിക്കാം.'
+        : 'Hi! I answer from your latest NetGit scan, live device context, and networking KB. Everything stays on this PC unless you enable Cloud AI.'
     );
     renderNavigation();
     navigateTo(init.initial_view || 'dashboard');

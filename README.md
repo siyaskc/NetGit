@@ -4,7 +4,7 @@
 
 **Cross-platform network diagnostics, topology mapping, real-time telemetry, and endpoint security auditing.**
 
-[![Release](https://img.shields.io/badge/Release-v5.2.6-0D1117?style=flat-square&labelColor=161B22&color=0D1117)](https://github.com/siyaskc/NetGit/releases)
+[![Release](https://img.shields.io/badge/Release-v5.2.7-0D1117?style=flat-square&labelColor=161B22&color=0D1117)](https://github.com/siyaskc/NetGit/releases)
 [![Platforms](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0D1117?style=flat-square&labelColor=161B22&color=0D1117)](https://github.com/siyaskc/NetGit/releases)
 [![Posture](https://img.shields.io/badge/Diagnostics-Read--Only-0D1117?style=flat-square&labelColor=161B22&color=0D1117)](#security--verification)
 [![Portal](https://img.shields.io/badge/Portal-net--git.pages.dev-0D1117?style=flat-square&labelColor=161B22&color=0D1117)](https://net-git.pages.dev)
@@ -17,7 +17,7 @@
 
 ## Overview
 
-**NetGit** (`v5.2.6`) is a cross-platform network diagnostics, topology mapping, real-time telemetry, and endpoint security auditing application for **Windows** and **Linux**. Designed for security analysts, network engineers, and IT operations teams, it performs **read-only** host and network assessments without altering system configuration and masks sensitive identifiers by default prior to report export.
+**NetGit** (`v5.2.7`) is a cross-platform network diagnostics, topology mapping, real-time telemetry, and endpoint security auditing application for **Windows** and **Linux**. Designed for security analysts, network engineers, and IT operations teams, it performs **read-only** host and network assessments without altering system configuration and masks sensitive identifiers by default prior to report export.
 
 ---
 
@@ -41,15 +41,15 @@ Always verify release artifacts against **`SHA256SUMS.txt`** from [**GitHub Rele
 
 ### Windows (10 / 11, x64)
 
-Download **`NetGit-Setup-v5.2.6.exe`** (installer) or **`netgit.exe`** (portable) along with **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/siyaskc/NetGit/releases), then verify and launch in PowerShell:
+Download **`NetGit-Setup-v5.2.7.exe`** (installer) or **`netgit.exe`** (portable) along with **`SHA256SUMS.txt`** from [GitHub Releases](https://github.com/siyaskc/NetGit/releases), then verify and launch in PowerShell:
 
 ```powershell
 # Verify checksum against SHA256SUMS.txt
-Get-FileHash .\NetGit-Setup-v5.2.6.exe -Algorithm SHA256
+Get-FileHash .\NetGit-Setup-v5.2.7.exe -Algorithm SHA256
 Get-FileHash .\netgit.exe -Algorithm SHA256
 
 # Run installer (upgrades earlier versions in place; approve UAC for full visibility)
-.\NetGit-Setup-v5.2.6.exe
+.\NetGit-Setup-v5.2.7.exe
 ```
 
 *Release binaries are unsigned; once the computed SHA-256 digest matches `SHA256SUMS.txt`, choosing **More info → Run anyway** on Windows SmartScreen is safe.*

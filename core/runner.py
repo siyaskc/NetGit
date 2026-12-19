@@ -154,6 +154,13 @@ class Runner:
             return [], str(exc)
         return sorted({info[4][0] for info in infos}), ""
 
+    def reverse_name(self, ip: str) -> str:
+        """Reverse-resolve an IP address to a hostname, returning '' on failure."""
+        try:
+            return str(socket.gethostbyaddr(ip)[0] or "").strip()
+        except OSError:
+            return ""
+
     def read_text(self, path: str) -> str:
         with open(path, "r", encoding="utf-8-sig", errors="replace") as handle:
             return handle.read()
